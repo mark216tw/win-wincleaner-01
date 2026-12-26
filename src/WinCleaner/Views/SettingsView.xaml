@@ -1,0 +1,204 @@
+<UserControl x:Class="Com.WinCleaner.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:Com.WinCleaner.Strings">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}" MaxWidth="760" HorizontalAlignment="Left">
+            <TextBlock Text="{x:Static res:Resources.SettingsTitle}"
+                       Style="{StaticResource PageHeaderTextStyle}"
+                       Margin="0,0,0,20" />
+
+            <!-- 外觀與主題 -->
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="{x:Static res:Resources.SettingsAppearance}"
+                               Style="{StaticResource SectionTitleTextStyle}"
+                               Margin="0,0,0,12" />
+
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Static res:Resources.SettingsDisplayMode}"
+                                   Style="{StaticResource BodyTextStyle}"
+                                   VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1"
+                                  ItemsSource="{Binding DisplayModes}"
+                                  DisplayMemberPath="Label"
+                                  SelectedValuePath="Value"
+                                  SelectedValue="{Binding SelectedDisplayMode}"
+                                  AutomationProperties.Name="{x:Static res:Resources.SettingsDisplayMode}"
+                                  MinWidth="240"
+                                  HorizontalAlignment="Left"
+                                  VerticalContentAlignment="Center"
+                                  Padding="8,6">
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem">
+                                    <Setter Property="VerticalContentAlignment" Value="Center" />
+                                    <Setter Property="Padding" Value="8,6" />
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
+                        </ComboBox>
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Static res:Resources.SettingsColorTheme}"
+                                   Style="{StaticResource BodyTextStyle}"
+                                   VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1"
+                                  ItemsSource="{Binding ColorThemes}"
+                                  SelectedValuePath="Value"
+                                  SelectedValue="{Binding SelectedColorTheme}"
+                                  AutomationProperties.Name="{x:Static res:Resources.SettingsColorTheme}"
+                                  MinWidth="240"
+                                  MaxDropDownHeight="420"
+                                  ScrollViewer.CanContentScroll="False"
+                                  VirtualizingPanel.IsVirtualizing="False"
+                                  HorizontalAlignment="Left"
+                                  VerticalContentAlignment="Center"
+                                  Padding="8,6">
+                            <ComboBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel />
+                                </ItemsPanelTemplate>
+                            </ComboBox.ItemsPanel>
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="12"
+                                                 Height="12"
+                                                 Fill="{Binding SwatchHex}"
+                                                 Stroke="{DynamicResource CardBorderBrush}"
+                                                 StrokeThickness="1"
+                                                 VerticalAlignment="Center"
+                                                 Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding Label}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem">
+                                    <Setter Property="VerticalContentAlignment" Value="Center" />
+                                    <Setter Property="Padding" Value="8,5" />
+                                    <Setter Property="Margin" Value="0" />
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
+                        </ComboBox>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 清理與安全預設 -->
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="{x:Static res:Resources.SettingsCleanupDefaults}"
+                               Style="{StaticResource SectionTitleTextStyle}"
+                               Margin="0,0,0,12" />
+
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Static res:Resources.SettingsDeleteStrategy}"
+                                   Style="{StaticResource BodyTextStyle}"
+                                   VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1"
+                                  ItemsSource="{Binding DeleteStrategies}"
+                                  DisplayMemberPath="Label"
+                                  SelectedValuePath="Value"
+                                  SelectedValue="{Binding SelectedDeleteStrategy}"
+                                  AutomationProperties.Name="{x:Static res:Resources.SettingsDeleteStrategy}"
+                                  MinWidth="280"
+                                  HorizontalAlignment="Left"
+                                  VerticalContentAlignment="Center"
+                                  Padding="8,6">
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem">
+                                    <Setter Property="VerticalContentAlignment" Value="Center" />
+                                    <Setter Property="Padding" Value="8,6" />
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
+                        </ComboBox>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Static res:Resources.SettingsQuarantineDays}"
+                                   Style="{StaticResource BodyTextStyle}"
+                                   VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1"
+                                 Text="{Binding QuarantineReminderDays, UpdateSourceTrigger=LostFocus}"
+                                 AutomationProperties.Name="{x:Static res:Resources.SettingsQuarantineDays}"
+                                 Width="100"
+                                 HorizontalAlignment="Left"
+                                 Padding="8,6" />
+                    </Grid>
+
+                    <StackPanel>
+                        <CheckBox IsChecked="{Binding StartAsAdministrator}"
+                                  Content="{x:Static res:Resources.SettingsStartAsAdmin}"
+                                  FontSize="{StaticResource FontSizeBody}"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"
+                                  VerticalContentAlignment="Center"
+                                  AutomationProperties.Name="{x:Static res:Resources.SettingsStartAsAdmin}" />
+                        <TextBlock Text="{x:Static res:Resources.SettingsStartAsAdminHint}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   TextWrapping="Wrap"
+                                   Margin="24,4,0,0" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 智慧分析門檻 -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock Text="{x:Static res:Resources.SettingsSmartThresholds}"
+                               Style="{StaticResource SectionTitleTextStyle}"
+                               Margin="0,0,0,12" />
+
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Static res:Resources.SettingsLargeFileMb}"
+                                   Style="{StaticResource BodyTextStyle}"
+                                   VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1"
+                                 Text="{Binding LargeFileThresholdMb, UpdateSourceTrigger=LostFocus}"
+                                 AutomationProperties.Name="{x:Static res:Resources.SettingsLargeFileMb}"
+                                 Width="120"
+                                 HorizontalAlignment="Left"
+                                 Padding="8,6" />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Static res:Resources.SettingsStaleDays}"
+                                   Style="{StaticResource BodyTextStyle}"
+                                   VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1"
+                                 Text="{Binding StaleFileDays, UpdateSourceTrigger=LostFocus}"
+                                 AutomationProperties.Name="{x:Static res:Resources.SettingsStaleDays}"
+                                 Width="120"
+                                 HorizontalAlignment="Left"
+                                 Padding="8,6" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,0 +1,126 @@
+<UserControl x:Class="Com.WinCleaner.Views.CustomScanView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:Com.WinCleaner.Views">
+    <TabControl Margin="16" Background="Transparent" BorderThickness="0">
+        <TabItem Header="自訂掃描與執行">
+            <Grid Margin="0,8,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 可折疊的新增規則表單 -->
+                <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="12" Margin="0,0,0,8">
+                    <Expander Header="新增自訂掃描位置"
+                              IsExpanded="{Binding IsRuleFormExpanded}"
+                              Foreground="{DynamicResource TextPrimaryBrush}"
+                              FontWeight="SemiBold">
+                        <StackPanel Margin="0,10,0,0">
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="180" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding NewRuleName, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTipService.ToolTip="規則名稱"
+                                         Padding="8,6"
+                                         Margin="0,0,8,0"
+                                         AutomationProperties.Name="規則名稱" />
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding NewFolderPath, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTipService.ToolTip="資料夾路徑"
+                                         Padding="8,6"
+                                         Margin="0,0,8,0"
+                                         AutomationProperties.Name="資料夾路徑" />
+                                <Button Grid.Column="2"
+                                        Content="瀏覽…"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Command="{Binding BrowseFolderCommand}"
+                                        Padding="12,6" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="副檔名：" VerticalAlignment="Center" Style="{StaticResource BodyTextStyle}" />
+                                <TextBox Text="{Binding NewExtensions}" Width="180" Padding="6,4" Margin="4,0,12,0" />
+                                <TextBlock Text="最小 MB：" VerticalAlignment="Center" Style="{StaticResource BodyTextStyle}" />
+                                <TextBox Text="{Binding NewMinSizeMb}" Width="70" Padding="6,4" Margin="4,0,12,0" />
+                                <TextBlock Text="天數：" VerticalAlignment="Center" Style="{StaticResource BodyTextStyle}" />
+                                <TextBox Text="{Binding NewMinDaysSinceAccess}" Width="70" Padding="6,4" Margin="4,0,12,0" />
+                                <CheckBox Content="含子資料夾" IsChecked="{Binding NewIncludeSubdirectories}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <Button Content="新增規則" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding AddRuleCommand}" Padding="14,6" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding StatusMessage}"
+                                       Style="{StaticResource CaptionTextStyle}"
+                                       Margin="0,8,0,0"
+                                       Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibility}}" />
+                        </StackPanel>
+                    </Expander>
+                </Border>
+
+                <!-- 規則清單 -->
+                <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="0" MaxHeight="160" Margin="0,0,0,8">
+                    <DataGrid ItemsSource="{Binding Rules}"
+                              AutoGenerateColumns="False"
+                              CanUserAddRows="False"
+                              HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal"
+                              BorderThickness="0"
+                              Background="Transparent"
+                              RowBackground="Transparent">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="啟用" Binding="{Binding IsEnabled, UpdateSourceTrigger=PropertyChanged}" Width="56" />
+                            <DataGridTextColumn Header="名稱" Binding="{Binding Name}" IsReadOnly="True" Width="160" />
+                            <DataGridTextColumn Header="條件" Binding="{Binding FilterSummary}" IsReadOnly="True" Width="260" />
+                            <DataGridTextColumn Header="路徑" Binding="{Binding FolderPath}" IsReadOnly="True" Width="*" />
+                            <DataGridTemplateColumn Header="操作" Width="80">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="移除"
+                                                Command="{Binding DataContext.RemoveRuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Padding="8,2"
+                                                FontSize="{StaticResource FontSizeCaption}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+
+                <!-- 掃描結果區塊（重用 CleanerView，內嵌模式隱藏重複標題與外框間距） -->
+                <views:CleanerView Grid.Row="2" DataContext="{Binding Scanner}" />
+            </Grid>
+        </TabItem>
+
+        <TabItem Header="白名單 / 排除清單">
+            <Border Style="{StaticResource CardStyle}" Padding="0" Margin="0,8,0,0">
+                <DataGrid ItemsSource="{Binding Exclusions}"
+                          AutoGenerateColumns="False"
+                          CanUserAddRows="False"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          BorderThickness="0"
+                          Background="Transparent"
+                          RowBackground="Transparent">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="排除規則 / 路徑" Binding="{Binding Pattern}" IsReadOnly="True" Width="*" />
+                        <DataGridTextColumn Header="說明" Binding="{Binding Description}" IsReadOnly="True" Width="220" />
+                        <DataGridTemplateColumn Header="操作" Width="80">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Content="移除"
+                                            Command="{Binding DataContext.RemoveExclusionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Padding="8,2"
+                                            FontSize="{StaticResource FontSizeCaption}" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+        </TabItem>
+    </TabControl>
+</UserControl>

@@ -1,0 +1,209 @@
+<UserControl x:Class="Com.WinCleaner.Views.DiskAnalyzerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Com.WinCleaner.Controls">
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 標題與路徑選擇 -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="磁碟空間視覺化" Style="{StaticResource PageHeaderTextStyle}" />
+            <TextBlock Text="分析指定資料夾或磁碟機的空間佔用排行，雙擊清單列或點擊區塊可向下鑽取"
+                       Style="{StaticResource SecondaryTextStyle}"
+                       Margin="0,4,0,10" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox Text="{Binding TargetPath, UpdateSourceTrigger=PropertyChanged}"
+                         Padding="8,6"
+                         Margin="0,0,8,0"
+                         AutomationProperties.Name="分析路徑" />
+                <Button Grid.Column="1"
+                        Content="瀏覽…"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Command="{Binding BrowseFolderCommand}"
+                        Margin="0,0,8,0" />
+                <Button Grid.Column="2"
+                        Content="取消"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Command="{Binding CancelCommand}"
+                        Visibility="{Binding IsAnalyzing, Converter={StaticResource BoolToVisibility}}"
+                        Margin="0,0,8,0" />
+                <Button Grid.Column="3"
+                        Content="開始分析"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Command="{Binding AnalyzeCommand}"
+                        IsEnabled="{Binding CanAnalyze}" />
+            </Grid>
+
+            <!-- 快速磁碟機切換 -->
+            <ItemsControl ItemsSource="{Binding QuickDrives}" Margin="0,8,0,0">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Content="{Binding}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding DataContext.SelectQuickDriveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}"
+                                Padding="10,4"
+                                Margin="0,0,6,0"
+                                FontSize="{StaticResource FontSizeCaption}"
+                                AutomationProperties.Name="{Binding StringFormat=快速分析 {0}}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+
+        <!-- 狀態與麵包屑導覽 -->
+        <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="12" Margin="0,0,0,12">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="↑ 上一層"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding NavigateUpCommand}"
+                            IsEnabled="{Binding CanNavigateUp}"
+                            Padding="10,4"
+                            Margin="0,0,12,0"
+                            ToolTipService.ToolTip="快捷鍵：Alt + Left" />
+                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Breadcrumbs}" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="{Binding Name}"
+                                            Command="{Binding DataContext.NavigateToBreadcrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Foreground="{DynamicResource AccentBrush}"
+                                            Cursor="Hand"
+                                            Padding="4,2"
+                                            FontSize="{StaticResource FontSizeCaption}"
+                                            FontWeight="SemiBold" />
+                                    <TextBlock Text="›"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="2,0" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+                <TextBlock Text="{Binding StatusText}"
+                           Style="{StaticResource CaptionTextStyle}"
+                           TextTrimming="CharacterEllipsis"
+                           Margin="0,6,0,0" />
+                <ProgressBar IsIndeterminate="True"
+                             Style="{StaticResource CleanProgressBarStyle}"
+                             Margin="0,6,0,0"
+                             Visibility="{Binding IsAnalyzing, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </Border>
+
+        <!-- 排行清單 + Treemap（支援拖拉調整高度比例） -->
+        <Grid Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="1.1*" MinHeight="120" />
+                <RowDefinition Height="8" />
+                <RowDefinition Height="*" MinHeight="120" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="8">
+                <controls:TreemapControl Items="{Binding CurrentChildren}"
+                                         NodeSelectedCommand="{Binding DrillDownCommand}"
+                                         OpenInExplorerCommand="{Binding OpenInExplorerCommand}"
+                                         AddToWhitelistCommand="{Binding AddToWhitelistCommand}" />
+            </Border>
+
+            <GridSplitter Grid.Row="1"
+                          Height="4"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Center"
+                          Background="{DynamicResource DividerBrush}"
+                          ShowsPreview="True" />
+
+            <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="0">
+                <DataGrid x:Name="ChildrenGrid"
+                          ItemsSource="{Binding CurrentChildren}"
+                          AutoGenerateColumns="False"
+                          CanUserAddRows="False"
+                          IsReadOnly="True"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          BorderThickness="0"
+                          Background="Transparent"
+                          RowBackground="Transparent"
+                          MouseDoubleClick="ChildrenGrid_MouseDoubleClick">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="名稱" Binding="{Binding Name}" Width="220" />
+                        <DataGridTextColumn Header="類型" Binding="{Binding TypeLabel}" Width="72" />
+                        <DataGridTextColumn Header="大小" Binding="{Binding FormattedSize}" SortMemberPath="SizeBytes" Width="96" />
+                        <DataGridTemplateColumn Header="佔比" SortMemberPath="PercentageOfParent" Width="150">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="4,0">
+                                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding PercentageOfParent, Mode=OneWay}" Height="12" Style="{StaticResource CleanProgressBarStyle}" />
+                                        <TextBlock Text="{Binding PercentageText}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="檔案數" Binding="{Binding FileCount}" SortMemberPath="FileCount" Width="80" />
+                        <DataGridTemplateColumn Header="操作" Width="260">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="進入"
+                                                Command="{Binding DataContext.DrillDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Padding="6,2"
+                                                Margin="0,0,4,0"
+                                                FontSize="{StaticResource FontSizeCaption}" />
+                                        <Button Content="開啟"
+                                                Command="{Binding DataContext.OpenInExplorerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Padding="6,2"
+                                                Margin="0,0,4,0"
+                                                FontSize="{StaticResource FontSizeCaption}" />
+                                        <Button Content="白名單"
+                                                Command="{Binding DataContext.AddToWhitelistCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Padding="6,2"
+                                                Margin="0,0,4,0"
+                                                FontSize="{StaticResource FontSizeCaption}" />
+                                        <Button Content="刪除"
+                                                Command="{Binding DataContext.DeleteNodeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Padding="6,2"
+                                                FontSize="{StaticResource FontSizeCaption}"
+                                                ToolTipService.ToolTip="依設定頁的預設刪除策略移除此項目" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

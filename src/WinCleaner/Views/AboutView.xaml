@@ -1,0 +1,53 @@
+<UserControl x:Class="Com.WinCleaner.Views.AboutView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="clr-namespace:Com.WinCleaner.Strings">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}" MaxWidth="680" HorizontalAlignment="Left">
+            <TextBlock Text="{x:Static res:Resources.AboutTitle}"
+                       Style="{StaticResource PageHeaderTextStyle}"
+                       Margin="0,0,0,20" />
+
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="{Binding AppTitle}"
+                               Style="{StaticResource CardTitleTextStyle}" />
+                    <TextBlock Text="{Binding AppSubtitle}"
+                               Style="{StaticResource SecondaryTextStyle}"
+                               Margin="0,4,0,16" />
+
+                    <TextBlock Text="{Binding Version, StringFormat=版本 (Version)：{0}}"
+                               Style="{StaticResource BodyTextStyle}"
+                               Margin="0,0,0,4" />
+                    <TextBlock Text="{Binding FileVersion, StringFormat=檔案版本 (FileVersion)：{0}}"
+                               Style="{StaticResource BodyTextStyle}"
+                               Margin="0,0,0,4" />
+                    <TextBlock Text="{Binding Copyright}"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="{Binding FeaturesTitle}"
+                               Style="{StaticResource SectionTitleTextStyle}"
+                               Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding FeaturesDescription}"
+                               Style="{StaticResource SecondaryTextStyle}"
+                               LineHeight="24" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock Text="隱私與安全說明"
+                               Style="{StaticResource SectionTitleTextStyle}"
+                               Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding PrivacyStatement}"
+                               Style="{StaticResource SecondaryTextStyle}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,0 +1,108 @@
+<UserControl x:Class="Com.WinCleaner.Views.QuarantineView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="隔離區管理" Style="{StaticResource PageHeaderTextStyle}" />
+                <TextBlock Text="各磁碟機的隱藏隔離區（X:\.WinCleanerQuarantine\），可隨時還原至原路徑"
+                           Style="{StaticResource SecondaryTextStyle}"
+                           Margin="0,4,0,0" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Content="重新整理"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Command="{Binding RefreshCommand}"
+                    ToolTipService.ToolTip="快捷鍵：F5"
+                    VerticalAlignment="Center" />
+        </Grid>
+
+        <Border Grid.Row="1"
+                Style="{StaticResource CardStyle}"
+                BorderBrush="{DynamicResource WarningBrush}"
+                Padding="12"
+                Margin="0,0,0,12"
+                Visibility="{Binding ReminderMessage, Converter={StaticResource StringNotEmptyToVisibility}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding ReminderMessage}"
+                           Foreground="{DynamicResource WarningBrush}"
+                           Style="{StaticResource BodyTextStyle}"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="一鍵清理已到期"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Command="{Binding DeleteExpiredCommand}"
+                        Visibility="{Binding HasExpired, Converter={StaticResource BoolToVisibility}}"
+                        Padding="12,4"
+                        Margin="12,0,0,0" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="0">
+            <Grid>
+                <DataGrid ItemsSource="{Binding Entries}"
+                          AutoGenerateColumns="False"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          BorderThickness="0"
+                          Background="Transparent"
+                          RowBackground="Transparent">
+                    <DataGrid.Columns>
+                        <DataGridCheckBoxColumn Header="選取" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="56" />
+                        <DataGridTextColumn Header="名稱" Binding="{Binding DisplayName}" IsReadOnly="True" Width="220" />
+                        <DataGridTextColumn Header="大小" Binding="{Binding FormattedSize}" SortMemberPath="SizeBytes" IsReadOnly="True" Width="96" />
+                        <DataGridTextColumn Header="隔離時間" Binding="{Binding QuarantinedDateText}" IsReadOnly="True" Width="150" />
+                        <DataGridTextColumn Header="原路徑" Binding="{Binding OriginalPath}" IsReadOnly="True" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <TextBlock Text="目前隔離區沒有任何檔案。"
+                           Style="{StaticResource SecondaryTextStyle}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           IsHitTestVisible="False"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="3" Style="{StaticResource CardStyle}" Padding="12" Margin="0,12,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="全選" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SelectAllCommand}" Padding="10,6" Margin="0,0,6,0" />
+                    <Button Content="清除選取" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ClearSelectionCommand}" Padding="10,6" Margin="0,0,12,0" />
+                    <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource BodyTextStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Content="還原所選項目"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Command="{Binding RestoreSelectedCommand}"
+                            Margin="0,0,8,0" />
+                    <Button Content="永久刪除所選"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding DeleteSelectedPermanentlyCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

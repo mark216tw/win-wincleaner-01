@@ -1,0 +1,98 @@
+# CHANGELOG
+
+所有重要變更均記錄於此文件。
+
+## [1.7.0] - 2026-12-26
+### Added
+- 新增 `AtomicFileWriter` 共用原子 JSON 寫入工具（`.tmp` + `FlushAsync` + `File.Move(overwrite: true)`）與損毀檔案備份機制。
+- 新增 `AtomicFileWriterTests`、`NtfsMftScannerTests`、`SettingsServiceTests` 單元測試，並開放 `NtfsMftScanner` 內部解析方法給測試專案驗證。
+- 新增 `LICENSE`（MIT License）、[使用指南](docs/USER_GUIDE.md)、[系統架構與技術文件](docs/ARCHITECTURE.md) 與 [系統設計文件](docs/DESIGN.md)。
+
+### Changed
+- `SettingsService`、`ExclusionService`、`CustomScanRuleService`、`CleanupHistoryService` 與 `QuarantineService` 統一改用 `AtomicFileWriter`，並支援注入臨時目錄隔離測試。
+- `ExclusionService` 新增 `SystemApps`、`%AppData%\WinCleaner`、磁碟機根目錄硬保護，以及 Regex 100ms 逾時防護。
+- `QuarantineService` 遇到損毀 `index.json` 時改為先備份再重建，並自動過濾與記錄磁碟上已不存在的鬼影條目。
+- `RecycleBinHelper` 的 COM `IFileOperation` 改於 STA 執行緒執行，並修正批次失敗退回前誤判部分成功路徑的問題。
+- `FileLoggerProvider` 加入跨日輪替、單檔 10 MB 切分與 14 天保留自動清除。
+- `DeveloperCacheScanner` 改以目錄為單位彙整顯示檔案數與總大小；`pnpm store` 改為僅提示執行 `pnpm store prune`。
+- `CleanerViewModel` 的 `SearchText` 加入 180ms 防抖並統一選取操作作用於篩選後可見項。
+- `App.xaml.cs` `OnExit` 改為同步等待設定儲存與 Host 停止（2 秒逾時），並補齊取消 UAC 後重新取得單一實例鎖定失敗的處理。
+
+### Fixed
+- 修正 `WinCleanerJsonContext` 未啟用 `AllowNamedFloatingPointLiterals`，導致初次儲存包含 `double.NaN` 的視窗座標設定失敗的問題。
+- 修正 `FileLoggerProvider` 編譯警告 `CS8604`。
+
+## [1.6.0] - 2026-12-26
+### Added
+- 掃描結果新增關鍵字搜尋、風險等級篩選、「僅安全項」、風險 Badge、右鍵選單、略過／失敗明細折疊區與複製報告。
+- 磁碟空間分析新增磁碟快速按鈕、可點擊麵包屑、`GridSplitter` 分隔、雙擊鑽取、數值排序與直接刪除節點。
+- 總覽頁新增「累計已釋放空間」與「最近掃描摘要」卡片、磁碟使用率 85% / 95% 警示色，以及「分析空間 ›」直達按鈕。
+- 隔離區新增全選／清除選取、「一鍵清理已到期」與空狀態提示。
+- 新增 `DeveloperCacheScanner`（NuGet / npm / pip / Yarn / pnpm / Cargo 與 Docker WSL 磁碟檔提醒）及 `CleanupHistoryService`。
+- 新增全域快捷鍵：`F5`、`Ctrl+F`、`Alt+Left`。
+
+### Changed
+- 自訂掃描規則新增表單改為可折疊 `Expander`，`IsEnabled` 勾選變更自動存檔，並移除內嵌 `CleanerView` 重複標題與邊距。
+
+## [1.5.0] - 2026-12-26
+### Added
+- 新增管理員模式專用的唯讀 NTFS `$MFT` 直讀分析器（`NtfsMftScanner`），加速整顆 NTFS 磁碟機根目錄空間分析；非管理員或非 NTFS 時自動退回 `FileSystemEnumerable<T>`。
+
+## [1.4.0] - 2026-12-26
+### Changed
+- `SettingsService`、`CustomScanRuleService`、`ExclusionService`、`QuarantineService` 改用 `System.Text.Json` Source Generator（`WinCleanerJsonContext`）。
+- `ExclusionService` 新增零配置 `IsExcludedNormalized(ReadOnlySpan<char>)`。
+- `DirectoryAnalyzerService` 與掃描輔助工具改用 `FileSystemEnumerable<T>` 迭代走訪與受控平行掃描（上限 4），並加入 100ms 進度節流。
+- `DuplicateFileDetector` 改用 `SHA256.HashData`、`stackalloc` 與零配置部分雜湊，搭配 `FileOptions.SequentialScan`。
+- `RecycleBinHelper` 新增單一 `IFileOperation` 批次處理；`QuarantineService` 改為每磁碟機單次載入與寫回索引。
+- `FileLoggerProvider` 改用 `Channel<string>` 非同步批次寫入。
+- `TreemapControl` 重構為 `FrameworkElement` 直接以 `OnRender(DrawingContext)` 繪製。
+- `App.xaml.cs` 掛載全域未處理例外攔截。
+
+## [1.3.1] - 2026-12-26
+### Fixed
+- 修正主題顏色下拉選單底部出現空白空間的問題（關閉虛擬化並改用 `StackPanel`）。
+- 左下角權限狀態文字改為置中對齊。
+
+## [1.3.0] - 2026-12-26
+### Added
+- 關於頁新增「主要功能說明」卡片。
+- 主題顏色下拉選單加入 12×12 圓形色票。
+
+### Changed
+- 更換 App 圖示為傾斜圓角掃把頭＋閃光漸層設計（多尺寸 `.ico` 與 256×256 `.png`）。
+- 管理員狀態文字更新為「目前為系統管理員權限」。
+
+## [1.2.0] - 2026-12-26
+### Added
+- 新增 `StartAsAdministrator`（預設以系統管理員身分啟動）設定與啟動自動提權流程。
+- 主題顏色擴充至 10 款（新增珊瑚紅、日落橘、海洋青、櫻花粉、靛夜藍，皆支援淺／深色模式）。
+
+### Fixed
+- 修正左上角標題圖示模糊問題（改用 256×256 PNG + `HighQuality` 縮放）。
+- 修正 `ComboBox` 文字垂直置中對齊問題。
+
+## [1.1.0] - 2026-12-26
+### Changed
+- `ExclusionService` 改用不可變預編譯規則快照並動態建立系統硬保護清單。
+- `QuarantineService` 索引改為原子寫入；刪除作業移入 `Task.Run` 並僅移除實際成功項目。
+- 掃描走訪統一跳過 `ReparsePoint`；`TreemapControl` 升級為 Squarified Treemap 並支援右鍵選單。
+- `RecycleBinHelper` 優先採用 COM `IFileOperation` 並修正空回收筒誤判失敗問題。
+- 系統清理警告橫幅新增「以管理員重啟」按鈕。
+
+## [1.0.0] - 2026-12-26
+### Added
+- 完成 MVP Phase 4：磁碟空間視覺化（`DirectoryAnalyzerService`、`TreemapControl`、`DiskAnalyzerView`）。
+- 補齊 `README.md`、`CHANGELOG.md`、`RELEASE_NOTES.md`。
+
+## [0.3.0] - 2026-12-26
+### Added
+- 完成 MVP Phase 3：`DuplicateFileDetector`、`SmartAnalyzerScanner`、`CustomScanRuleService`、`CustomScanScanner`、`CustomScanView`。
+
+## [0.2.0] - 2026-12-26
+### Added
+- 完成 MVP Phase 2：`ExclusionService`、`RecycleBinHelper`、`QuarantineService`、`DeletionService`、`SystemCleanerScanner`、`BrowserCacheScanner`、`CleanerView`、`QuarantineView`。
+
+## [0.1.0] - 2026-12-26
+### Added
+- 完成 MVP Phase 1：.NET 10 WPF 專案骨架、App 圖示、繁體中文 `.resx`、跟隨系統／淺／深模式 × 5 款獨立主題、視窗狀態還原、單一實例、按需 UAC 提權、磁碟資訊與 SSD/NVMe/HDD 識別。

@@ -89,6 +89,7 @@ WinCleaner 以**免安裝的框架相依（Non-Self-Contained）zip 壓縮檔**�
   - 雙擊資料夾列或點擊 Treemap 區塊可向下鑽取。
   - 點擊麵包屑或按 `Alt + Left` 返回上一層。
   - 右鍵／按鈕可開啟檔案總管位置、加入白名單，或依預設刪除策略直接移除項目。
+  - **Windows** 與 **Program Files** 內的項目僅供檢視，「刪除」按鈕停用；要移除程式請用 Windows 的解除安裝功能。
 - 若以**系統管理員身分**分析 NTFS 磁碟機根目錄，WinCleaner 會優先使用唯讀 `$MFT` 直讀引擎加速；失敗或非 NTFS 則自動退回標準走訪。
 
 ### 3.8 隔離區（Quarantine）

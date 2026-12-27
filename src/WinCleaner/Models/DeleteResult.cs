@@ -5,6 +5,9 @@ public sealed class DeleteResult
     public int DeletedCount { get; init; }
     public int SkippedCount { get; init; }
     public int FailedCount { get; init; }
+
+    /// <summary>永久刪除中途失敗、只刪掉一部分內容的資料夾數。</summary>
+    public int PartialCount { get; init; }
     /// <summary>實際釋放的磁碟空間（永久刪除或清空資源回收筒）。</summary>
     public long FreedBytes { get; init; }
 

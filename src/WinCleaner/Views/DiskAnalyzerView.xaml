@@ -211,7 +211,8 @@
                                                 CommandParameter="{Binding}"
                                                 Padding="6,2"
                                                 FontSize="{StaticResource FontSizeCaption}"
-                                                ToolTipService.ToolTip="依設定頁的預設刪除策略移除此項目" />
+                                                ToolTipService.ToolTip="依設定頁的預設刪除策略移除此項目（Windows 與 Program Files 內的項目僅供檢視）"
+                                                ToolTipService.ShowOnDisabled="True" />
                                     </StackPanel>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>

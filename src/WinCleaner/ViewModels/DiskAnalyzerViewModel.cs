@@ -269,7 +269,10 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
         StatusText = $"已加入白名單：{node.FullPath}";
     }
 
-    [RelayCommand]
+    private bool CanDeleteNode(DiskTreeNode? node) =>
+        node is null || !_exclusionService.IsViewOnlyLocation(node.FullPath);
+
+    [RelayCommand(CanExecute = nameof(CanDeleteNode))]
     private async Task DeleteNodeAsync(DiskTreeNode? node)
     {
         if (node is null || IsAnalyzing || IsDeleting)
@@ -316,17 +319,20 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
         try
         {
             var result = await _deletionService.DeleteAsync([scanItem], strategy);
-            if (result.DeletedCount == 0)
+            if (result.DeletedCount == 0 && result.PartialCount == 0)
             {
                 var reason = result.Errors.FirstOrDefault() ?? "檔案可能被鎖定或權限不足。";
                 StatusText = $"無法刪除 {node.Name}：{reason}";
                 return;
             }
 
-            DiskTreePruner.Remove(ancestors, node);
-            if (CurrentNode is not null)
+            if (result.DeletedCount > 0)
             {
-                ShowNode(CurrentNode);
+                DiskTreePruner.Remove(ancestors, node);
+                if (CurrentNode is not null)
+                {
+                    ShowNode(CurrentNode);
+                }
             }
 
             await _historyService.RecordAsync(new CleanupHistoryEntry
@@ -339,7 +345,9 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
                 FreedBytes = result.FreedBytes,
                 Strategy = strategy
             });
-            StatusText = $"已{actionLabel}：{node.Name}（{DeleteResultFormatter.DescribeSize(result)}）";
+            StatusText = result.PartialCount > 0
+                ? $"部分刪除：{node.Name}（{DeleteResultFormatter.DescribeSize(result)}）。其餘檔案使用中或權限不足，請重新分析以更新大小。"
+                : $"已{actionLabel}：{node.Name}（{DeleteResultFormatter.DescribeSize(result)}）";
         }
         catch (Exception ex)
         {

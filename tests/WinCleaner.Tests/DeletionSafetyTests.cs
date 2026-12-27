@@ -172,6 +172,52 @@ public sealed class DeletionSafetyTests : IDisposable
         Assert.False(_exclusions.IsCriticalDirectory(Path.Combine(path, "SomeApp", "cache")));
     }
 
+    [Theory]
+    [InlineData(Environment.SpecialFolder.Windows, "Installer")]
+    [InlineData(Environment.SpecialFolder.ProgramFiles, @"SomeApp\app.exe")]
+    [InlineData(Environment.SpecialFolder.ProgramFilesX86, "SomeApp")]
+    public void IsViewOnlyLocation_SystemAndProgramFolders(Environment.SpecialFolder folder, string child)
+    {
+        var path = Environment.GetFolderPath(folder);
+
+        Assert.True(_exclusions.IsViewOnlyLocation(path));
+        Assert.True(_exclusions.IsViewOnlyLocation(Path.Combine(path, child)));
+        Assert.False(_exclusions.IsViewOnlyLocation(path + "Backup"));
+        Assert.False(_exclusions.IsViewOnlyLocation(_root));
+    }
+
+    [Fact]
+    public async Task Delete_Permanent_LockedFileInDirectory_ReportsPartial()
+    {
+        var removable = CreateFile("cache/removable.bin");
+        var locked = CreateFile("cache/locked.bin");
+        using var handle = new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var result = await _deletion.DeleteAsync(
+            [Item(Path.Combine(_root, "cache"), isDirectory: true)], DeleteStrategy.Permanent);
+
+        Assert.Equal(1, result.PartialCount);
+        Assert.Equal(0, result.SkippedCount);
+        Assert.Equal(0, result.DeletedCount);
+        Assert.Equal(16, result.FreedBytes);
+        Assert.False(File.Exists(removable));
+        Assert.True(File.Exists(locked));
+    }
+
+    [Fact]
+    public async Task Delete_Permanent_NothingRemovable_IsSkipped()
+    {
+        var locked = CreateFile("cache/locked.bin");
+        using var handle = new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var result = await _deletion.DeleteAsync(
+            [Item(Path.Combine(_root, "cache"), isDirectory: true)], DeleteStrategy.Permanent);
+
+        Assert.Equal(0, result.PartialCount);
+        Assert.Equal(1, result.SkippedCount);
+        Assert.Equal(0, result.FreedBytes);
+    }
+
     [Fact]
     public void TempScan_OnlyIncludesFilesOlderThanCutoff()
     {

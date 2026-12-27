@@ -810,7 +810,7 @@ public sealed partial class CleanerViewModel : ObservableObject
             ErrorDetails = new ObservableCollection<string>(result.Errors);
             OnPropertyChanged(nameof(HasErrorDetails));
 
-            if (_historyService is not null && result.DeletedCount > 0)
+            if (_historyService is not null && (result.DeletedCount > 0 || result.PartialCount > 0))
             {
                 await _historyService.RecordAsync(new CleanupHistoryEntry
                 {
@@ -832,8 +832,10 @@ public sealed partial class CleanerViewModel : ObservableObject
                 _ => "移至資源回收筒"
             };
 
+            var partialSummary = result.PartialCount > 0 ? $"部分刪除 {result.PartialCount} 項（請重新掃描以更新大小）、" : string.Empty;
+
             ResultBanner =
-                $"{(result.IsCancelled ? "已取消" : "清理完成")}（{strategyName}）：成功 {result.DeletedCount} 項、略過 {result.SkippedCount} 項、失敗 {result.FailedCount} 項，" +
+                $"{(result.IsCancelled ? "已取消" : "清理完成")}（{strategyName}）：成功 {result.DeletedCount} 項、{partialSummary}略過 {result.SkippedCount} 項、失敗 {result.FailedCount} 項，" +
                 $"{sizeSummary}。";
             StatusText = Items.Count > 0
                 ? $"已更新清單，目前剩餘 {Items.Count} 項。"
@@ -841,7 +843,7 @@ public sealed partial class CleanerViewModel : ObservableObject
 
             _notificationService?.ShowCleanupCompleted(
                 result.IsCancelled ? $"{Title} 已取消清理" : $"{Title} 清理完成",
-                $"成功 {result.DeletedCount} 項、略過 {result.SkippedCount} 項、失敗 {result.FailedCount} 項，{sizeSummary}。");
+                $"成功 {result.DeletedCount} 項、{partialSummary}略過 {result.SkippedCount} 項、失敗 {result.FailedCount} 項，{sizeSummary}。");
         }
         catch (OperationCanceledException)
         {

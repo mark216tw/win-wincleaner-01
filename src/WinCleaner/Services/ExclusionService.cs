@@ -18,6 +18,9 @@ public sealed class ExclusionService : IExclusionService
 
     private static readonly HashSet<string> CriticalDirectories = BuildCriticalDirectories();
 
+    // 不套用於清理模組：Windows\Temp 等暫存位置仍需可清理
+    private static readonly string[] ViewOnlyPrefixesWithSep = BuildViewOnlyPrefixesWithSep();
+
     private readonly string _filePath;
     private readonly ILogger<ExclusionService> _logger;
     private readonly List<ExclusionRule> _rules = [];
@@ -97,6 +100,28 @@ public sealed class ExclusionService : IExclusionService
         }
 
         return result;
+    }
+
+    private static string[] BuildViewOnlyPrefixesWithSep()
+    {
+        Environment.SpecialFolder[] folders =
+        [
+            Environment.SpecialFolder.Windows,
+            Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86
+        ];
+
+        return folders
+            .Select(Environment.GetFolderPath)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(EnsureTrailingSeparator)
+            .ToArray();
+    }
+
+    public bool IsViewOnlyLocation(string path)
+    {
+        var normalized = NormalizePath(path);
+        return ViewOnlyPrefixesWithSep.Any(p => IsUnderPrefix(normalized, p));
     }
 
     public bool IsCriticalDirectory(string path)

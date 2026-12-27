@@ -81,6 +81,56 @@ public sealed class DeletionSafetyTests : IDisposable
         Assert.All(paths, p => Assert.True(File.Exists(p)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Quarantine_TamperedQuarantinedPath_IsRejected(bool useTraversal)
+    {
+        var victim = CreateFile("victim/keep.bin");
+        var entry = new QuarantineEntry
+        {
+            Id = "abc",
+            OriginalPath = Path.Combine(_root, "restored.bin"),
+            QuarantinedPath = useTraversal
+                ? Path.Combine(_root, QuarantineService.QuarantineFolderName, "..", "victim", "keep.bin")
+                : victim,
+            DriveRoot = _root
+        };
+
+        Assert.False(await _quarantine.DeletePermanentlyAsync(entry));
+        Assert.False(await _quarantine.RestoreAsync(entry));
+        Assert.True(File.Exists(victim));
+    }
+
+    [Fact]
+    public async Task Quarantine_OriginalPathOnAnotherRoot_IsNotRestored()
+    {
+        var service = new QuarantineService(
+            NullLogger<QuarantineService>.Instance,
+            p => p.StartsWith(_root, StringComparison.OrdinalIgnoreCase) ? _root : @"Z:\");
+        var entry = (await service.MoveToQuarantineAsync(CreateFile("data/a.bin"), false, 16))!;
+        var tampered = new QuarantineEntry
+        {
+            Id = entry.Id,
+            OriginalPath = @"Z:\elsewhere\a.bin",
+            QuarantinedPath = entry.QuarantinedPath,
+            DriveRoot = entry.DriveRoot
+        };
+
+        Assert.False(await service.RestoreAsync(tampered));
+        Assert.True(File.Exists(entry.QuarantinedPath));
+        Assert.True(await service.DeletePermanentlyAsync(entry));
+    }
+
+    [Fact]
+    public async Task Quarantine_NewFolder_DoesNotInheritParentPermissions()
+    {
+        await _quarantine.MoveToQuarantineAsync(CreateFile("data/a.bin"), false, 16);
+
+        var folder = new DirectoryInfo(Path.Combine(_root, QuarantineService.QuarantineFolderName));
+        Assert.True(folder.GetAccessControl().AreAccessRulesProtected);
+    }
+
     [Fact]
     public async Task Delete_Quarantine_ReportsMovedBytesNotFreedBytes()
     {

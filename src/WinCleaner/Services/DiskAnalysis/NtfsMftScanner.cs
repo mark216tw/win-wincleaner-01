@@ -22,6 +22,7 @@ internal static class NtfsMftScanner
     private const uint FsctlGetNtfsVolumeData = 0x00090064;
 
     private const uint FileSignature = 0x454C4946; // "FILE"
+    private const uint AttrTypeStandardInformation = 0x10;
     private const uint AttrTypeFileName = 0x30;
     private const uint AttrTypeData = 0x80;
     private const uint AttrTypeEnd = 0xFFFFFFFF;
@@ -30,6 +31,10 @@ internal static class NtfsMftScanner
     private const ulong NtfsRootRecordIndex = 5;
     private const int ChunkTargetBytes = 4 * 1024 * 1024;
     private const long ProgressIntervalMs = 100;
+
+    private const ushort AttrCompressedOrSparse = 0x80FF;
+    private const string WofStreamName = "WofCompressedData";
+    private const byte NamespaceNone = 0xFF;
 
     private const byte NamespacePosix = 0;
     private const byte NamespaceWin32 = 1;
@@ -109,6 +114,7 @@ internal static class NtfsMftScanner
         var estimatedRecords = (int)Math.Clamp(mftValidDataLength / recordSize, 1024, 4_000_000);
         var entries = new Dictionary<ulong, MftEntry>(estimatedRecords / 2);
         var extraSizes = new Dictionary<ulong, long>();
+        var extraNames = new Dictionary<ulong, MftName>();
 
         var chunkCapacity = Math.Max(recordSize, (ChunkTargetBytes / bytesPerCluster) * bytesPerCluster);
         var chunkBuffer = ArrayPool<byte>.Shared.Rent(chunkCapacity);
@@ -161,7 +167,7 @@ internal static class NtfsMftScanner
                     {
                         var recIndex = currentRecordIndex++;
                         var recSpan = chunkBuffer.AsSpan(offset, recordSize);
-                        ParseRecord(recIndex, recSpan, bytesPerSector, entries, extraSizes);
+                        ParseRecord(recIndex, recSpan, bytesPerSector, entries, extraSizes, extraNames);
                     }
 
                     runPos += usableBytes;
@@ -187,20 +193,18 @@ internal static class NtfsMftScanner
             ArrayPool<byte>.Shared.Return(chunkBuffer);
         }
 
+        // 沒讀滿代表 $MFT 的區段清單不完整（例如嚴重碎片化），退回一般掃描避免少算
+        if (mftValidDataLength - totalBytesProcessed >= recordSize)
+        {
+            return null;
+        }
+
         if (!entries.ContainsKey(NtfsRootRecordIndex))
         {
             return null;
         }
 
-        // 將擴充記錄的 $DATA 大小併回基底記錄
-        foreach (var (baseRef, size) in extraSizes)
-        {
-            if (entries.TryGetValue(baseRef, out var entry) && !entry.IsDirectory && size > entry.SizeBytes)
-            {
-                entry.SizeBytes = size;
-                entries[baseRef] = entry;
-            }
-        }
+        MergeExtensionRecords(entries, extraSizes, extraNames);
 
         progress?.Report($"正在組裝 {volumeLetter}: 目錄樹…");
         return BuildTree(normalizedRoot, entries, exclusionService, cancellationToken);
@@ -404,12 +408,45 @@ internal static class NtfsMftScanner
         return runs;
     }
 
-    private static void ParseRecord(
+    /// <summary>將擴充記錄的 $DATA 大小與 $FILE_NAME 併回基底記錄，並移除仍無名稱者。</summary>
+    internal static void MergeExtensionRecords(
+        Dictionary<ulong, MftEntry> entries,
+        Dictionary<ulong, long> extraSizes,
+        Dictionary<ulong, MftName> extraNames)
+    {
+        foreach (var (baseRef, size) in extraSizes)
+        {
+            if (entries.TryGetValue(baseRef, out var entry) && !entry.IsDirectory && size > entry.SizeBytes)
+            {
+                entries[baseRef] = entry with { SizeBytes = size };
+            }
+        }
+
+        foreach (var (baseRef, name) in extraNames)
+        {
+            if (entries.TryGetValue(baseRef, out var entry) &&
+                IsBetterNamespace(name.Namespace, entry.Name.Namespace))
+            {
+                entries[baseRef] = entry with { Name = name };
+            }
+        }
+
+        foreach (var (id, entry) in entries)
+        {
+            if (entry.Name.Value is null)
+            {
+                entries.Remove(id);
+            }
+        }
+    }
+
+    internal static void ParseRecord(
         ulong recordIndex,
         Span<byte> record,
         int bytesPerSector,
         Dictionary<ulong, MftEntry> entries,
-        Dictionary<ulong, long> extraSizes)
+        Dictionary<ulong, long> extraSizes,
+        Dictionary<ulong, MftName> extraNames)
     {
         if (BinaryPrimitives.ReadUInt32LittleEndian(record) != FileSignature)
         {
@@ -430,9 +467,7 @@ internal static class NtfsMftScanner
         var isDirectory = (flags & 0x02) != 0;
         var baseRef = BinaryPrimitives.ReadUInt64LittleEndian(record.Slice(32, 8)) & RecordIndexMask;
 
-        string? bestName = null;
-        byte bestNamespace = 0xFF;
-        ulong parentRef = 0;
+        var bestName = new MftName(null, 0, NamespaceNone);
         DateTime lastWriteTime = DateTime.MinValue;
         long dataSize = 0;
 
@@ -454,7 +489,17 @@ internal static class NtfsMftScanner
             var nonResident = record[attrOffset + 8] != 0;
             var nameLength = record[attrOffset + 9];
 
-            if (attrType == AttrTypeFileName && !nonResident && baseRef == 0)
+            if (attrType == AttrTypeStandardInformation && !nonResident)
+            {
+                var contentLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(record.Slice(attrOffset + 16, 4));
+                var contentOff = (int)BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(attrOffset + 20, 2));
+                if (contentLen >= 16 && contentOff + contentLen <= attrLength)
+                {
+                    var modified = BinaryPrimitives.ReadInt64LittleEndian(record.Slice(attrOffset + contentOff + 8, 8));
+                    lastWriteTime = ToLocalTime(modified);
+                }
+            }
+            else if (attrType == AttrTypeFileName && !nonResident)
             {
                 var contentLen = (int)BinaryPrimitives.ReadUInt32LittleEndian(record.Slice(attrOffset + 16, 4));
                 var contentOff = (int)BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(attrOffset + 20, 2));
@@ -465,53 +510,33 @@ internal static class NtfsMftScanner
                     var fnNamespace = record[fnStart + 65];
                     var byteLen = fnNameLen * 2;
                     if (fnStart + 66 + byteLen <= attrOffset + attrLength &&
-                        IsBetterNamespace(fnNamespace, bestNamespace))
+                        IsBetterNamespace(fnNamespace, bestName.Namespace))
                     {
-                        parentRef = BinaryPrimitives.ReadUInt64LittleEndian(record.Slice(fnStart, 8)) & RecordIndexMask;
-                        var mftTime = BinaryPrimitives.ReadInt64LittleEndian(record.Slice(fnStart + 16, 8));
-                        if (mftTime > 0)
-                        {
-                            try
-                            {
-                                lastWriteTime = DateTime.FromFileTimeUtc(mftTime).ToLocalTime();
-                            }
-                            catch
-                            {
-                                // 忽略異常時間戳
-                            }
-                        }
-
-                        bestName = Encoding.Unicode.GetString(record.Slice(fnStart + 66, byteLen));
-                        bestNamespace = fnNamespace;
+                        bestName = new MftName(
+                            Encoding.Unicode.GetString(record.Slice(fnStart + 66, byteLen)),
+                            BinaryPrimitives.ReadUInt64LittleEndian(record.Slice(fnStart, 8)) & RecordIndexMask,
+                            fnNamespace);
                     }
                 }
             }
-            else if (attrType == AttrTypeData && nameLength == 0 && !isDirectory)
+            else if (attrType == AttrTypeData && !isDirectory)
             {
-                if (!nonResident)
-                {
-                    var valueLen = BinaryPrimitives.ReadUInt32LittleEndian(record.Slice(attrOffset + 16, 4));
-                    if (valueLen > dataSize)
-                    {
-                        dataSize = valueLen;
-                    }
-                }
-                else if (attrOffset + 56 <= attrOffset + attrLength)
-                {
-                    var realSize = BinaryPrimitives.ReadInt64LittleEndian(record.Slice(attrOffset + 48, 8));
-                    if (realSize > dataSize)
-                    {
-                        dataSize = realSize;
-                    }
-                }
+                dataSize = Math.Max(dataSize, ReadDataSize(record.Slice(attrOffset, attrLength), nameLength));
             }
 
             attrOffset += attrLength;
         }
 
-        // 擴充記錄只彙整 $DATA 大小
+        // 擴充記錄只彙整 $DATA 大小與 $FILE_NAME
         if (baseRef != 0)
         {
+            if (bestName.Value is not null &&
+                (!extraNames.TryGetValue(baseRef, out var prevName) ||
+                 IsBetterNamespace(bestName.Namespace, prevName.Namespace)))
+            {
+                extraNames[baseRef] = bestName;
+            }
+
             if (dataSize > 0)
             {
                 if (!extraSizes.TryGetValue(baseRef, out var prev) || dataSize > prev)
@@ -531,23 +556,68 @@ internal static class NtfsMftScanner
 
         if (recordIndex == NtfsRootRecordIndex)
         {
-            entries[recordIndex] = new MftEntry(".", NtfsRootRecordIndex, true, 0, lastWriteTime);
+            var rootName = new MftName(".", NtfsRootRecordIndex, NamespaceWin32);
+            entries[recordIndex] = new MftEntry(rootName, true, 0, lastWriteTime);
             return;
         }
 
-        if (bestName is null)
+        entries[recordIndex] = new MftEntry(bestName, isDirectory, dataSize, lastWriteTime);
+    }
+
+    /// <summary>
+    /// 回傳一個 $DATA 屬性代表的大小：一般檔案取邏輯大小；壓縮／稀疏檔取實際配置大小；
+    /// WOF 壓縮（CompactOS）的內容放在具名資料流，取其配置大小。其他具名資料流不計。
+    /// </summary>
+    private static long ReadDataSize(ReadOnlySpan<byte> attribute, int nameLength)
+    {
+        var isWof = false;
+        if (nameLength != 0)
         {
-            return;
+            var nameOffset = BinaryPrimitives.ReadUInt16LittleEndian(attribute.Slice(10, 2));
+            if (nameOffset + nameLength * 2 > attribute.Length ||
+                !Encoding.Unicode.GetString(attribute.Slice(nameOffset, nameLength * 2))
+                    .Equals(WofStreamName, StringComparison.Ordinal))
+            {
+                return 0;
+            }
+
+            isWof = true;
         }
 
-        entries[recordIndex] = new MftEntry(bestName, parentRef, isDirectory, dataSize, lastWriteTime);
+        if (attribute[8] == 0)
+        {
+            return attribute.Length >= 20 ? BinaryPrimitives.ReadUInt32LittleEndian(attribute.Slice(16, 4)) : 0;
+        }
+
+        // 只有起始 VCN 為 0 的片段帶有大小欄位
+        if (attribute.Length < 64 || BinaryPrimitives.ReadInt64LittleEndian(attribute.Slice(16, 8)) != 0)
+        {
+            return 0;
+        }
+
+        if ((BinaryPrimitives.ReadUInt16LittleEndian(attribute.Slice(12, 2)) & AttrCompressedOrSparse) != 0)
+        {
+            return attribute.Length >= 72 ? BinaryPrimitives.ReadInt64LittleEndian(attribute.Slice(64, 8)) : 0;
+        }
+
+        return BinaryPrimitives.ReadInt64LittleEndian(attribute.Slice(isWof ? 40 : 48, 8));
+    }
+
+    private static DateTime ToLocalTime(long fileTime)
+    {
+        if (fileTime <= 0 || fileTime > DateTime.MaxValue.ToFileTimeUtc())
+        {
+            return DateTime.MinValue;
+        }
+
+        return DateTime.FromFileTimeUtc(fileTime).ToLocalTime();
     }
 
     private static bool IsBetterNamespace(byte candidate, byte current)
     {
-        if (current == 0xFF)
+        if (current == NamespaceNone)
         {
-            return true;
+            return candidate != NamespaceNone;
         }
 
         static int Rank(byte ns) => ns switch
@@ -571,15 +641,15 @@ internal static class NtfsMftScanner
         var childrenMap = new Dictionary<ulong, List<ulong>>();
         foreach (var (id, entry) in entries)
         {
-            if (id == NtfsRootRecordIndex || entry.ParentRef == id)
+            if (id == NtfsRootRecordIndex || entry.Name.ParentRef == id)
             {
                 continue;
             }
 
-            if (!childrenMap.TryGetValue(entry.ParentRef, out var list))
+            if (!childrenMap.TryGetValue(entry.Name.ParentRef, out var list))
             {
                 list = [];
-                childrenMap[entry.ParentRef] = list;
+                childrenMap[entry.Name.ParentRef] = list;
             }
 
             list.Add(id);
@@ -616,9 +686,10 @@ internal static class NtfsMftScanner
                     continue;
                 }
 
+                var childName = childEntry.Name.Value!;
                 var childPath = node.FullPath.EndsWith('\\')
-                    ? node.FullPath + childEntry.Name
-                    : node.FullPath + "\\" + childEntry.Name;
+                    ? node.FullPath + childName
+                    : node.FullPath + "\\" + childName;
 
                 if (exclusionService.IsExcludedNormalized(childPath.AsSpan()))
                 {
@@ -629,7 +700,7 @@ internal static class NtfsMftScanner
                 {
                     var childNode = new DiskTreeNode
                     {
-                        Name = childEntry.Name,
+                        Name = childName,
                         FullPath = childPath,
                         IsDirectory = true,
                         LastWriteTime = childEntry.LastWriteTime
@@ -641,7 +712,7 @@ internal static class NtfsMftScanner
                 {
                     node.Children.Add(new DiskTreeNode
                     {
-                        Name = childEntry.Name,
+                        Name = childName,
                         FullPath = childPath,
                         IsDirectory = false,
                         SizeBytes = childEntry.SizeBytes,
@@ -713,14 +784,9 @@ internal static class NtfsMftScanner
 
     internal readonly record struct DataRun(long Lcn, long ClusterCount);
 
-    private struct MftEntry(string name, ulong parentRef, bool isDirectory, long sizeBytes, DateTime lastWriteTime)
-    {
-        public string Name { get; } = name;
-        public ulong ParentRef { get; } = parentRef;
-        public bool IsDirectory { get; } = isDirectory;
-        public long SizeBytes { get; set; } = sizeBytes;
-        public DateTime LastWriteTime { get; } = lastWriteTime;
-    }
+    internal readonly record struct MftName(string? Value, ulong ParentRef, byte Namespace);
+
+    internal readonly record struct MftEntry(MftName Name, bool IsDirectory, long SizeBytes, DateTime LastWriteTime);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NtfsVolumeDataBuffer

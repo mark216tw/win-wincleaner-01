@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using Com.WinCleaner.Helpers;
 using Com.WinCleaner.Models;
@@ -46,6 +48,12 @@ public sealed class QuarantineService : IQuarantineService
                 var missingCount = 0;
                 foreach (var entry in entries)
                 {
+                    if (!IsTrusted(entry) || !IsSamePath(entry.DriveRoot, drive.RootDirectory.FullName))
+                    {
+                        _logger.LogWarning("隔離區索引含不合法的項目，已略過：{Path}", entry.QuarantinedPath);
+                        continue;
+                    }
+
                     var exists = entry.IsDirectory
                         ? Directory.Exists(entry.QuarantinedPath)
                         : File.Exists(entry.QuarantinedPath);
@@ -255,6 +263,12 @@ public sealed class QuarantineService : IQuarantineService
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (!IsTrusted(entry))
+            {
+                _logger.LogWarning("拒絕還原不合法的隔離項目：{Path}", entry.QuarantinedPath);
+                return false;
+            }
+
             var destination = entry.OriginalPath;
             var parent = Path.GetDirectoryName(destination);
             if (!string.IsNullOrEmpty(parent))
@@ -315,6 +329,12 @@ public sealed class QuarantineService : IQuarantineService
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (!IsTrusted(entry))
+            {
+                _logger.LogWarning("拒絕刪除不合法的隔離項目：{Path}", entry.QuarantinedPath);
+                return false;
+            }
+
             if (entry.IsDirectory)
             {
                 if (Directory.Exists(entry.QuarantinedPath))
@@ -352,16 +372,109 @@ public sealed class QuarantineService : IQuarantineService
         return entries.Count(e => e.AgeDays >= reminderDays);
     }
 
-    private static string EnsureQuarantineFolder(string driveRoot)
+    /// <summary>
+    /// 索引檔放在磁碟機根目錄、內容可能遭竄改，任何搬移或刪除前都必須確認：
+    /// 實體位置是隔離區的直接子項目，且原始位置在同一磁碟機。
+    /// </summary>
+    private bool IsTrusted(QuarantineEntry entry)
     {
-        var qDir = Path.Combine(driveRoot, QuarantineFolderName);
-        if (!Directory.Exists(qDir))
+        if (string.IsNullOrWhiteSpace(entry.Id) ||
+            !Path.IsPathFullyQualified(entry.QuarantinedPath ?? string.Empty) ||
+            !Path.IsPathFullyQualified(entry.OriginalPath ?? string.Empty))
         {
-            var info = Directory.CreateDirectory(qDir);
+            return false;
+        }
+
+        try
+        {
+            var stored = Path.GetFullPath(entry.QuarantinedPath!);
+            var root = _resolveRoot(stored);
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                return false;
+            }
+
+            var qDir = new DirectoryInfo(Path.Combine(root, QuarantineFolderName));
+            return IsSamePath(Path.GetDirectoryName(stored), qDir.FullName) &&
+                   Path.GetFileName(stored).StartsWith($"{entry.Id}_", StringComparison.OrdinalIgnoreCase) &&
+                   !IsReparsePoint(qDir) &&
+                   IsSamePath(entry.DriveRoot, root) &&
+                   IsSamePath(_resolveRoot(Path.GetFullPath(entry.OriginalPath!)), root);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSamePath(string? left, string? right) =>
+        left is not null && right is not null &&
+        string.Equals(left.TrimEnd('\\'), right.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsReparsePoint(DirectoryInfo directory) =>
+        directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) != 0;
+
+    private string EnsureQuarantineFolder(string driveRoot)
+    {
+        var info = new DirectoryInfo(Path.Combine(driveRoot, QuarantineFolderName));
+        if (IsReparsePoint(info))
+        {
+            throw new IOException($"隔離區是連結或掛載點，拒絕使用：{info.FullName}");
+        }
+
+        var created = !info.Exists;
+        if (created)
+        {
+            info.Create();
             info.Attributes |= FileAttributes.Hidden | FileAttributes.System;
         }
 
-        return qDir;
+        // 已有隔離項目時不改權限，避免繼承的權限覆蓋到那些項目
+        if (created || info.EnumerateFileSystemInfos().All(e => e.Name == IndexFileName))
+        {
+            RestrictAccess(info, created);
+        }
+
+        return info.FullName;
+    }
+
+    /// <summary>限制隔離區僅目前使用者、系統管理員與 SYSTEM 可存取（根目錄預設允許其他使用者修改）。</summary>
+    private void RestrictAccess(DirectoryInfo directory, bool created)
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            var user = identity.User;
+            if (user is null ||
+                (!created && !user.Equals(directory.GetAccessControl().GetOwner(typeof(SecurityIdentifier)))))
+            {
+                return;
+            }
+
+            var security = new DirectorySecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            foreach (var sid in new[]
+                     {
+                         user,
+                         new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+                         new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null)
+                     })
+            {
+                security.AddAccessRule(new FileSystemAccessRule(
+                    sid,
+                    FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow));
+            }
+
+            directory.SetAccessControl(security);
+        }
+        catch (Exception ex)
+        {
+            // 例如 FAT32 不支援 ACL；路徑驗證仍然有效
+            _logger.LogWarning(ex, "無法限制隔離區權限：{Path}", directory.FullName);
+        }
     }
 
     private async Task<List<QuarantineEntry>> LoadDriveIndexAsync(
@@ -394,7 +507,7 @@ public sealed class QuarantineService : IQuarantineService
         }
     }
 
-    private static async Task SaveDriveIndexAsync(
+    private async Task SaveDriveIndexAsync(
         string driveRoot,
         List<QuarantineEntry> entries,
         CancellationToken cancellationToken)

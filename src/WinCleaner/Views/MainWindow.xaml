@@ -10,7 +10,8 @@
         MinHeight="620"
         Width="1200"
         Height="760"
-        Background="{DynamicResource AppBackgroundBrush}">
+        Background="{DynamicResource AppBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:OverviewViewModel}">
             <views:OverviewView />

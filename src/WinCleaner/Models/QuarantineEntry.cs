@@ -20,4 +20,6 @@ public sealed partial class QuarantineEntry : ObservableObject
     public string FormattedSize => ByteSizeFormatter.Format(SizeBytes);
     public string QuarantinedDateText => QuarantinedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
     public double AgeDays => (DateTime.UtcNow - QuarantinedAtUtc).TotalDays;
+
+    public override string ToString() => DisplayName;
 }

@@ -24,7 +24,7 @@
 
 ### 2.1 掃描與風險模型
 - `RiskLevel`：`Safe`（安全可刪）、`Review`（建議確認）、`Caution`（謹慎保留）。
-- `ScanCategory`：`TempFile`、`RecycleBin`、`ThumbnailCache`、`WindowsUpdateCache`、`ErrorReport`、`BrowserCache`、`DeveloperCache`、`LargeFile`、`DuplicateFile`、`OldFile`、`EmptyFolder`、`OldInstaller`、`Custom`。
+- `ScanCategory`：`TempFile`、`RecycleBin`、`ThumbnailCache`、`WindowsUpdateCache`、`ErrorReport`、`BrowserCache`、`DeveloperCache`、`LargeFile`、`OldFile`、`EmptyFolder`、`OldInstaller`、`Custom`。
 - `ScanItem`：記錄 `Path`、`DisplayName`、`SizeBytes`、`Category`、`Risk`、`LastAccessTime`、`RequiresAdmin`、`IsSelected`、`Reason`、`ItemCount`。
 - `DeleteResult`：記錄 `DeletedPaths`、`SucceededCount`、`SkippedCount`、`FailedCount`、`FreedBytes` 與略過／失敗明細。
 

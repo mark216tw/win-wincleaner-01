@@ -7,6 +7,7 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Styles/Themes/DefaultTheme.xaml" />
                 <ResourceDictionary Source="Styles/BaseStyles.xaml" />
+                <ResourceDictionary Source="Styles/ControlStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
             <helpers:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibility" />

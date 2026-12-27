@@ -7,6 +7,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0" Margin="0,0,0,16">
@@ -91,7 +92,26 @@
             </Grid>
         </Border>
 
-        <Border Grid.Row="3" Style="{StaticResource CardStyle}" Padding="12" Margin="0,12,0,0">
+        <Border Grid.Row="3"
+                Style="{StaticResource CardStyle}"
+                BorderBrush="{DynamicResource DangerBrush}"
+                Padding="12"
+                Margin="0,12,0,0"
+                Visibility="{Binding HasFailures, Converter={StaticResource BoolToVisibility}}">
+            <Expander Header="部分項目無法還原（查看原因）" IsExpanded="True">
+                <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                    <ItemsControl ItemsSource="{Binding Failures}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" Style="{StaticResource CaptionTextStyle}" TextWrapping="Wrap" Margin="0,2" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Expander>
+        </Border>
+
+        <Border Grid.Row="4" Style="{StaticResource CardStyle}" Padding="12" Margin="0,12,0,0">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />

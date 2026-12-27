@@ -35,7 +35,9 @@ public sealed class DeletionService : IDeletionService
             var deleted = 0;
             var skipped = 0;
             var failed = 0;
+            var partial = 0;
             long freedBytes = 0;
+            long movedBytes = 0;
             var errors = new List<string>();
             var omittedDetails = 0;
             var deletedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -89,6 +91,22 @@ public sealed class DeletionService : IDeletionService
                     continue;
                 }
 
+                if (item.IsDirectory && _exclusionService.IsCriticalDirectory(item.FullPath))
+                {
+                    skipped++;
+                    AddDetail(errors, ref omittedDetails, $"略過（系統或使用者關鍵目錄）：{item.FullPath}");
+                    completedCount++;
+                    continue;
+                }
+
+                if (item.IsDirectory && _exclusionService.ContainsExcludedContent(item.FullPath, cancellationToken))
+                {
+                    skipped++;
+                    AddDetail(errors, ref omittedDetails, $"略過（資料夾內含白名單或受保護項目）：{item.FullPath}");
+                    completedCount++;
+                    continue;
+                }
+
                 eligibleItems.Add(item);
             }
 
@@ -126,17 +144,18 @@ public sealed class DeletionService : IDeletionService
                             if (moved.ContainsKey(item.FullPath))
                             {
                                 deleted++;
-                                freedBytes += item.SizeBytes;
+                                movedBytes += item.SizeBytes;
                                 deletedPaths.Add(item.FullPath);
                             }
-                            else
+                            else if (!cancellationToken.IsCancellationRequested)
                             {
                                 skipped++;
                                 AddDetail(errors, ref omittedDetails, $"略過（移至隔離區失敗，可能使用中、權限不足或跨磁碟區）：{item.FullPath}");
                             }
                         }
 
-                        completedCount = baseCompleted + eligibleItems.Count;
+                        completedCount = baseCompleted +
+                            (cancellationToken.IsCancellationRequested ? moved.Count : eligibleItems.Count);
                         break;
                     }
 
@@ -144,7 +163,15 @@ public sealed class DeletionService : IDeletionService
                     {
                         foreach (var item in eligibleItems)
                         {
-                            cancellationToken.ThrowIfCancellationRequested();
+                            // 已刪除的項目必須回報，因此取消時停止而不拋出例外
+                            if (cancellationToken.IsCancellationRequested)
+                            {
+                                break;
+                            }
+
+                            // 資料夾刪除可能中途失敗，先記下內容以便判斷刪掉了多少
+                            var before = item.IsDirectory ? MeasureDirectory(item.FullPath) : default;
+
                             try
                             {
                                 if (DeletePermanent(item))
@@ -161,15 +188,33 @@ public sealed class DeletionService : IDeletionService
                             }
                             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                             {
-                                skipped++;
-                                AddDetail(errors, ref omittedDetails, $"略過（使用中或權限不足）：{item.FullPath}");
-                                _logger.LogWarning(ex, "略過無法刪除的項目（可能使用中或權限不足）：{Path}", item.FullPath);
+                                _logger.LogWarning(ex, "無法完整刪除（可能使用中或權限不足）：{Path}", item.FullPath);
+                                if (TryGetPartialDelete(item, before, out var partialBytes))
+                                {
+                                    partial++;
+                                    freedBytes += partialBytes;
+                                    AddDetail(errors, ref omittedDetails, $"部分刪除（其餘檔案使用中或權限不足）：{item.FullPath}");
+                                }
+                                else
+                                {
+                                    skipped++;
+                                    AddDetail(errors, ref omittedDetails, $"略過（使用中或權限不足）：{item.FullPath}");
+                                }
                             }
                             catch (Exception ex)
                             {
-                                failed++;
-                                errors.Add($"{item.DisplayName}: {ex.Message}");
                                 _logger.LogError(ex, "刪除項目失敗：{Path}", item.FullPath);
+                                if (TryGetPartialDelete(item, before, out var partialBytes))
+                                {
+                                    partial++;
+                                    freedBytes += partialBytes;
+                                }
+                                else
+                                {
+                                    failed++;
+                                }
+
+                                errors.Add($"{item.DisplayName}: {ex.Message}");
                             }
 
                             completedCount++;
@@ -197,13 +242,13 @@ public sealed class DeletionService : IDeletionService
                             if (recycled.Contains(item.FullPath))
                             {
                                 deleted++;
-                                freedBytes += item.SizeBytes;
+                                movedBytes += item.SizeBytes;
                                 deletedPaths.Add(item.FullPath);
                             }
                             else
                             {
                                 skipped++;
-                                AddDetail(errors, ref omittedDetails, $"略過（無法移至資源回收筒，可能使用中、權限不足或路徑不支援）：{item.FullPath}");
+                                AddDetail(errors, ref omittedDetails, $"略過（無法移至資源回收筒，可能超過回收筒容量、使用中、權限不足或路徑不支援）：{item.FullPath}");
                                 _logger.LogWarning("略過無法移至資源回收筒的項目：{Path}", item.FullPath);
                             }
                         }
@@ -219,14 +264,18 @@ public sealed class DeletionService : IDeletionService
                 errors.Add($"…其餘 {omittedDetails} 筆已略過顯示，完整紀錄請查看應用程式日誌。");
             }
 
-            progress?.Report(new CleanProgress("清理完成", completedCount, items.Count, 100));
+            var cancelled = cancellationToken.IsCancellationRequested;
+            progress?.Report(new CleanProgress(cancelled ? "已取消清理" : "清理完成", completedCount, items.Count, 100));
 
             return new DeleteResult
             {
                 DeletedCount = deleted,
                 SkippedCount = skipped,
                 FailedCount = failed,
+                PartialCount = partial,
                 FreedBytes = freedBytes,
+                MovedBytes = movedBytes,
+                IsCancelled = cancelled,
                 Errors = errors,
                 DeletedPaths = deletedPaths
             };
@@ -264,6 +313,53 @@ public sealed class DeletionService : IDeletionService
         {
             omittedCount++;
         }
+    }
+
+    private static bool TryGetPartialDelete(ScanItem item, (int Entries, long Bytes) before, out long freedBytes)
+    {
+        freedBytes = 0;
+        if (!item.IsDirectory)
+        {
+            return false;
+        }
+
+        var after = MeasureDirectory(item.FullPath);
+        if (after.Entries >= before.Entries)
+        {
+            return false;
+        }
+
+        freedBytes = Math.Max(0, before.Bytes - after.Bytes);
+        return true;
+    }
+
+    private static (int Entries, long Bytes) MeasureDirectory(string path)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint
+        };
+        var entries = 0;
+        long bytes = 0;
+        try
+        {
+            foreach (var info in new DirectoryInfo(path).EnumerateFileSystemInfos("*", options))
+            {
+                entries++;
+                if (info is FileInfo file)
+                {
+                    bytes += file.Length;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 量測失敗時回傳已讀到的部分
+        }
+
+        return (entries, bytes);
     }
 
     private static bool DeletePermanent(ScanItem item)

@@ -33,12 +33,6 @@
                                   HorizontalAlignment="Left"
                                   VerticalContentAlignment="Center"
                                   Padding="8,6">
-                            <ComboBox.ItemContainerStyle>
-                                <Style TargetType="ComboBoxItem">
-                                    <Setter Property="VerticalContentAlignment" Value="Center" />
-                                    <Setter Property="Padding" Value="8,6" />
-                                </Style>
-                            </ComboBox.ItemContainerStyle>
                         </ComboBox>
                     </Grid>
 
@@ -82,13 +76,6 @@
                                     </StackPanel>
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
-                            <ComboBox.ItemContainerStyle>
-                                <Style TargetType="ComboBoxItem">
-                                    <Setter Property="VerticalContentAlignment" Value="Center" />
-                                    <Setter Property="Padding" Value="8,5" />
-                                    <Setter Property="Margin" Value="0" />
-                                </Style>
-                            </ComboBox.ItemContainerStyle>
                         </ComboBox>
                     </Grid>
                 </StackPanel>
@@ -119,12 +106,6 @@
                                   HorizontalAlignment="Left"
                                   VerticalContentAlignment="Center"
                                   Padding="8,6">
-                            <ComboBox.ItemContainerStyle>
-                                <Style TargetType="ComboBoxItem">
-                                    <Setter Property="VerticalContentAlignment" Value="Center" />
-                                    <Setter Property="Padding" Value="8,6" />
-                                </Style>
-                            </ComboBox.ItemContainerStyle>
                         </ComboBox>
                     </Grid>
 

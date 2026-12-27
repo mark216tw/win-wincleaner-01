@@ -12,6 +12,8 @@ public sealed class SingleInstanceService : IDisposable
     private CancellationTokenSource? _cts;
     private bool _ownsMutex;
 
+    public bool IsOwner => _ownsMutex;
+
     public bool TryAcquire()
     {
         try

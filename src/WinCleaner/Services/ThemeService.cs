@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using Com.WinCleaner.Models;
 using Com.WinCleaner.Services.Interfaces;
@@ -26,6 +28,11 @@ public sealed class ThemeService : IThemeService, IDisposable
     public void Initialize()
     {
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        // 之後開啟的視窗（含對話框）也套用對應的標題列深淺色
+        EventManager.RegisterClassHandler(
+            typeof(Window),
+            FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((sender, _) => ApplyTitleBar((Window)sender)));
         ApplyTheme(_settingsService.Current.DisplayMode, _settingsService.Current.ColorTheme);
     }
 
@@ -55,9 +62,32 @@ public sealed class ThemeService : IThemeService, IDisposable
             app.Resources[key] = brush;
         }
 
+        foreach (Window window in app.Windows)
+        {
+            ApplyTitleBar(window);
+        }
+
         _logger.LogInformation("已套用主題：Mode={Mode}, Theme={Theme}, IsDark={IsDark}",
             mode, colorTheme, IsEffectiveDark);
     }
+
+    private void ApplyTitleBar(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var useDark = IsEffectiveDark ? 1 : 0;
+        // 失敗時標題列維持系統預設，不影響功能
+        _ = DwmSetWindowAttribute(handle, DwmwaUseImmersiveDarkMode, ref useDark, sizeof(int));
+    }
+
+    private const int DwmwaUseImmersiveDarkMode = 20;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
     public void Dispose()
     {

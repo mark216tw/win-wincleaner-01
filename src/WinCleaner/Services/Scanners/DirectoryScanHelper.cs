@@ -54,6 +54,11 @@ public static class DirectoryScanHelper
         ReturnSpecialDirectories = false
     };
 
+    // 建立與修改時間都要夠舊：解壓出的檔案常保留舊的修改時間
+    private static bool IsOldEnough(ref FileSystemEntry entry, DateTime? cutoffUtc) =>
+        cutoffUtc is null ||
+        (entry.LastWriteTimeUtc.UtcDateTime < cutoffUtc && entry.CreationTimeUtc.UtcDateTime < cutoffUtc);
+
     public static int ScanFilesInDirectory(
         string rootPath,
         string groupName,
@@ -67,7 +72,8 @@ public static class DirectoryScanHelper
         ref long totalBytes,
         ref int skippedCount,
         IProgress<ScanProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DateTime? onlyOlderThanUtc = null)
     {
         if (!Directory.Exists(rootPath))
         {
@@ -105,8 +111,8 @@ public static class DirectoryScanHelper
                 {
                     ShouldIncludePredicate = (ref FileSystemEntry entry) =>
                         entry.IsDirectory ||
-                        matchAll ||
-                        FileSystemName.MatchesSimpleExpression(searchPattern, entry.FileName, ignoreCase: true)
+                        ((matchAll || FileSystemName.MatchesSimpleExpression(searchPattern, entry.FileName, ignoreCase: true)) &&
+                        IsOldEnough(ref entry, onlyOlderThanUtc))
                 };
 
                 foreach (var entry in enumerable)

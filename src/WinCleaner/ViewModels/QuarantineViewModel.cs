@@ -28,6 +28,10 @@ public sealed partial class QuarantineViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasExpired;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFailures))]
+    private IReadOnlyList<string> _failures = [];
+
     public QuarantineViewModel(IQuarantineService quarantineService, ISettingsService settingsService)
     {
         _quarantineService = quarantineService;
@@ -35,6 +39,7 @@ public sealed partial class QuarantineViewModel : ObservableObject
     }
 
     public ObservableCollection<QuarantineEntry> Entries { get; } = [];
+    public bool HasFailures => Failures.Count > 0;
 
     [RelayCommand]
     public async Task RefreshAsync()
@@ -98,13 +103,21 @@ public sealed partial class QuarantineViewModel : ObservableObject
         }
 
         var restored = 0;
+        var failures = new List<string>();
         foreach (var entry in selected)
         {
-            if (await _quarantineService.RestoreAsync(entry))
+            var reason = "原因不明，請查看應用程式日誌";
+            if (await _quarantineService.RestoreAsync(entry, onFailure: message => reason = message))
             {
                 restored++;
             }
+            else
+            {
+                failures.Add($"{entry.OriginalPath}：{reason}");
+            }
         }
+
+        Failures = failures;
 
         await RefreshAsync();
         StatusMessage = $"已還原 {restored} / {selected.Count} 個項目至原路徑。";

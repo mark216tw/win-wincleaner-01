@@ -17,7 +17,8 @@ public sealed partial class OverviewViewModel : ObservableObject
     private readonly ILogger<OverviewViewModel> _logger;
     private readonly Action<string> _navigate;
     private readonly Action<string> _analyzeDrive;
-    private readonly Action _startQuickScan;
+    private readonly Func<Task> _startQuickScan;
+    private readonly Action _cancelQuickScan;
 
     [ObservableProperty]
     private bool _isLoading;
@@ -40,6 +41,20 @@ public sealed partial class OverviewViewModel : ObservableObject
     [ObservableProperty]
     private string _lastScanSummaryText = "尚未執行掃描";
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanQuickScan))]
+    private bool _isQuickScanning;
+
+    [ObservableProperty]
+    private string? _quickScanStatus;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasQuickScanResult))]
+    private IReadOnlyList<QuickScanModule> _quickScanModules = [];
+
+    [ObservableProperty]
+    private string? _quickScanSummary;
+
     public OverviewViewModel(
         IDiskInfoService diskInfoService,
         IQuarantineService quarantineService,
@@ -48,7 +63,8 @@ public sealed partial class OverviewViewModel : ObservableObject
         ILogger<OverviewViewModel> logger,
         Action<string> navigate,
         Action<string> analyzeDrive,
-        Action startQuickScan)
+        Func<Task> startQuickScan,
+        Action cancelQuickScan)
     {
         _diskInfoService = diskInfoService;
         _quarantineService = quarantineService;
@@ -58,12 +74,24 @@ public sealed partial class OverviewViewModel : ObservableObject
         _navigate = navigate;
         _analyzeDrive = analyzeDrive;
         _startQuickScan = startQuickScan;
+        _cancelQuickScan = cancelQuickScan;
 
         _historyService.HistoryChanged += (_, _) => RefreshHistorySummary();
         RefreshHistorySummary();
     }
 
     public ObservableCollection<DiskDriveInfo> Drives { get; } = [];
+
+    public bool CanQuickScan => !IsQuickScanning;
+    public bool HasQuickScanResult => QuickScanModules.Count > 0;
+
+    public void ShowQuickScanResult(IReadOnlyList<QuickScanModule> modules)
+    {
+        QuickScanModules = modules;
+        QuickScanSummary = modules.Count == 0
+            ? null
+            : $"可安全釋放 {ByteSizeFormatter.Format(modules.Sum(m => m.SafeBytes))}";
+    }
 
     public void RefreshHistorySummary()
     {
@@ -117,7 +145,36 @@ public sealed partial class OverviewViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void StartQuickScan() => _startQuickScan();
+    private async Task StartQuickScanAsync()
+    {
+        if (IsQuickScanning)
+        {
+            return;
+        }
+
+        IsQuickScanning = true;
+        try
+        {
+            await _startQuickScan();
+        }
+        finally
+        {
+            IsQuickScanning = false;
+            QuickScanStatus = null;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelQuickScan() => _cancelQuickScan();
+
+    [RelayCommand]
+    private void OpenModule(QuickScanModule? module)
+    {
+        if (module is not null)
+        {
+            _navigate(module.Key);
+        }
+    }
 
     [RelayCommand]
     private void OpenQuarantine() => _navigate("Quarantine");

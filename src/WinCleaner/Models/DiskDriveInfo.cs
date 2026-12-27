@@ -26,4 +26,6 @@ public sealed class DiskDriveInfo
 
     public string CapacitySummary =>
         $"已使用 {ByteSizeFormatter.Format(UsedBytes)} / 總計 {ByteSizeFormatter.Format(TotalBytes)}（剩餘 {ByteSizeFormatter.Format(FreeBytes)}）";
+
+    public override string ToString() => DisplayName;
 }

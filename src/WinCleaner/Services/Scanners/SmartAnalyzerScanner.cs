@@ -32,7 +32,6 @@ public sealed class SmartAnalyzerScanner : IScannerService
         return Task.Run(() =>
         {
             var items = new List<ScanItem>();
-            var allFiles = new List<FileInfo>();
             var skipped = 0;
             long totalBytes = 0;
 
@@ -60,8 +59,8 @@ public sealed class SmartAnalyzerScanner : IScannerService
             for (var i = 0; i < scanRoots.Count; i++)
             {
                 var root = scanRoots[i];
-                var stageStart = 80.0 * i / scanRoots.Count;
-                var stageEnd = 80.0 * (i + 1) / scanRoots.Count;
+                var stageStart = 99.0 * i / scanRoots.Count;
+                var stageEnd = 99.0 * (i + 1) / scanRoots.Count;
                 cancellationToken.ThrowIfCancellationRequested();
                 CollectFilesAndEmptyFolders(
                     root,
@@ -69,7 +68,6 @@ public sealed class SmartAnalyzerScanner : IScannerService
                     largeThresholdBytes,
                     staleCutoff,
                     oldInstallerCutoff,
-                    allFiles,
                     items,
                     seenPaths,
                     ref totalBytes,
@@ -79,70 +77,12 @@ public sealed class SmartAnalyzerScanner : IScannerService
                 progress?.Report(new ScanProgress($"已掃描：{root}", items.Count, totalBytes, Math.Round(stageEnd, 1)));
             }
 
-            // 重複檔案偵測（三階段雜湊，超過 2 GB 略過完整 SHA-256 並提示）
-            const long maxFullHashBytes = 2L * 1024 * 1024 * 1024;
-            var oversizedSkippedCount = 0;
-            progress?.Report(new ScanProgress("正在比對重複檔案雜湊…", items.Count, totalBytes, 80));
-            var currentItems = items.Count;
-            var currentBytes = totalBytes;
-            var duplicateGroups = DuplicateFileDetector.FindDuplicates(
-                allFiles,
-                10 * 1024,
-                cancellationToken,
-                p =>
-                {
-                    var percent = p.TotalFiles > 0
-                        ? 80.0 + 19.0 * Math.Clamp((double)p.ProcessedFiles / p.TotalFiles, 0.0, 1.0)
-                        : 95.0;
-                    var message = p.TotalFiles > 0
-                        ? $"正在比對重複檔案雜湊（{p.Stage} {p.ProcessedFiles}/{p.TotalFiles}）"
-                        : $"正在比對重複檔案雜湊（{p.Stage}）";
-                    if (!string.IsNullOrEmpty(p.CurrentFile))
-                    {
-                        message = $"{message}：{p.CurrentFile}";
-                    }
-
-                    progress?.Report(new ScanProgress(message, currentItems, currentBytes, Math.Round(percent, 1)));
-                },
-                maxFullHashBytes,
-                _ => oversizedSkippedCount++);
-            foreach (var group in duplicateGroups)
-            {
-                var keeper = group[0];
-                foreach (var dupe in group.Skip(1))
-                {
-                    if (!seenPaths.Add(dupe.FullName))
-                    {
-                        continue;
-                    }
-
-                    items.Add(new ScanItem
-                    {
-                        IsSelected = false,
-                        FullPath = dupe.FullName,
-                        DisplayName = dupe.Name,
-                        GroupName = "重複檔案",
-                        Category = ScanCategory.DuplicateFile,
-                        RiskLevel = RiskLevel.Review,
-                        SizeBytes = dupe.Length,
-                        LastAccessTime = dupe.LastAccessTime,
-                        Reason = $"與 {keeper.FullName} 內容完全相同"
-                    });
-                    totalBytes += dupe.Length;
-                }
-            }
-
             progress?.Report(new ScanProgress("智慧分析完成", items.Count, totalBytes, 100));
 
             var warnings = new List<string>
             {
-                "智慧分析涵蓋下載、桌面、文件、影片與圖片資料夾。預設僅勾選「安全可刪」項目，重複與大型檔案請自行確認。"
+                "智慧分析涵蓋下載、桌面、文件、影片與圖片資料夾。預設僅勾選「安全可刪」項目，大型檔案請自行確認。"
             };
-            if (oversizedSkippedCount > 0)
-            {
-                warnings.Add($"已略過 {oversizedSkippedCount} 個超過 2 GB 的疑似重複大檔完整雜湊，請手動確認。");
-            }
-
             return new ScanResult
             {
                 Items = items.OrderByDescending(i => i.SizeBytes).ToList(),
@@ -158,7 +98,6 @@ public sealed class SmartAnalyzerScanner : IScannerService
         long largeThresholdBytes,
         DateTime staleCutoff,
         DateTime oldInstallerCutoff,
-        List<FileInfo> allFiles,
         List<ScanItem> items,
         HashSet<string> seenPaths,
         ref long totalBytes,
@@ -254,19 +193,18 @@ public sealed class SmartAnalyzerScanner : IScannerService
 
                 try
                 {
-                    allFiles.Add(info);
                     var ext = info.Extension;
 
                     if (TempLikeExtensions.Contains(ext) && seenPaths.Add(info.FullName))
                     {
                         items.Add(new ScanItem
                         {
-                            IsSelected = true,
+                            IsSelected = false,
                             FullPath = info.FullName,
                             DisplayName = info.Name,
                             GroupName = "殘留暫存檔",
                             Category = ScanCategory.TempFile,
-                            RiskLevel = RiskLevel.Safe,
+                            RiskLevel = RiskLevel.Review,
                             SizeBytes = info.Length,
                             LastAccessTime = info.LastAccessTime,
                             Reason = $"常見暫存副檔名 ({ext})"

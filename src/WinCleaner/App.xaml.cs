@@ -46,6 +46,7 @@ public partial class App : Application
                 })
                 .ConfigureServices(services =>
                 {
+                    services.AddSingleton(_singleInstance);
                     services.AddSingleton<ISettingsService, SettingsService>();
                     services.AddSingleton<IThemeService, ThemeService>();
                     services.AddSingleton<IWindowStateService, WindowStateService>();
@@ -77,7 +78,6 @@ public partial class App : Application
             var elevationService = _host.Services.GetRequiredService<IElevationService>();
             if (settingsService.Current.StartAsAdministrator && !elevationService.IsRunningAsAdministrator)
             {
-                _singleInstance.Release();
                 if (elevationService.TryRestartAsAdministrator())
                 {
                     _logger.LogInformation("依設定自動以系統管理員身分重新啟動。");
@@ -85,10 +85,9 @@ public partial class App : Application
                     return;
                 }
 
-                // 使用者取消 UAC 或啟動失敗時，取回單一實例鎖定並以一般權限繼續
-                if (!_singleInstance.TryAcquire())
+                // 使用者取消 UAC 或啟動失敗時，若鎖定已被另一個實例取走，喚醒該視窗後退出
+                if (!_singleInstance.IsOwner)
                 {
-                    _logger.LogWarning("取消提權後無法重新取得單一實例鎖定（可能已有另一個實例啟動），將喚醒既有視窗。");
                     SingleInstanceService.SignalExistingInstance();
                     Shutdown();
                     return;

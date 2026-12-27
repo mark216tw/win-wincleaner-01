@@ -1,7 +1,8 @@
 <UserControl x:Class="Com.WinCleaner.Views.DiskAnalyzerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="clr-namespace:Com.WinCleaner.Controls">
+             xmlns:controls="clr-namespace:Com.WinCleaner.Controls"
+             xmlns:helpers="clr-namespace:Com.WinCleaner.Helpers">
     <Grid Margin="{StaticResource PagePadding}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -23,6 +24,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBox Text="{Binding TargetPath, UpdateSourceTrigger=PropertyChanged}"
+                         helpers:Placeholder.Text="輸入要分析的資料夾路徑"
                          Padding="8,6"
                          Margin="0,0,8,0"
                          AutomationProperties.Name="分析路徑" />
@@ -117,6 +119,10 @@
                              Style="{StaticResource CleanProgressBarStyle}"
                              Margin="0,6,0,0"
                              Visibility="{Binding IsAnalyzing, Converter={StaticResource BoolToVisibility}}" />
+                <ProgressBar IsIndeterminate="True"
+                             Style="{StaticResource CleanProgressBarStyle}"
+                             Margin="0,6,0,0"
+                             Visibility="{Binding IsDeleting, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
         </Border>
 
@@ -129,10 +135,19 @@
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="8">
-                <controls:TreemapControl Items="{Binding CurrentChildren}"
-                                         NodeSelectedCommand="{Binding DrillDownCommand}"
-                                         OpenInExplorerCommand="{Binding OpenInExplorerCommand}"
-                                         AddToWhitelistCommand="{Binding AddToWhitelistCommand}" />
+                <Grid>
+                    <controls:TreemapControl Items="{Binding CurrentChildren}"
+                                             NodeSelectedCommand="{Binding DrillDownCommand}"
+                                             OpenInExplorerCommand="{Binding OpenInExplorerCommand}"
+                                             AddToWhitelistCommand="{Binding AddToWhitelistCommand}" />
+                    <TextBlock Text="{Binding EmptyHint}"
+                               Style="{StaticResource SecondaryTextStyle}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               TextAlignment="Center"
+                               Margin="24"
+                               IsHitTestVisible="False" />
+                </Grid>
             </Border>
 
             <GridSplitter Grid.Row="1"
@@ -196,7 +211,8 @@
                                                 CommandParameter="{Binding}"
                                                 Padding="6,2"
                                                 FontSize="{StaticResource FontSizeCaption}"
-                                                ToolTipService.ToolTip="依設定頁的預設刪除策略移除此項目" />
+                                                ToolTipService.ToolTip="依設定頁的預設刪除策略移除此項目（Windows 與 Program Files 內的項目僅供檢視）"
+                                                ToolTipService.ShowOnDisabled="True" />
                                     </StackPanel>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>

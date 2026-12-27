@@ -27,6 +27,8 @@ public sealed class SystemCleanerScanner : IScannerService
             long totalBytes = 0;
             var skipped = 0;
             var isAdmin = _elevationService.IsRunningAsAdministrator;
+            // 近期的暫存檔可能仍在使用（例如安裝程式解壓出的檔案）
+            var tempCutoffUtc = DateTime.UtcNow.AddHours(-24);
 
             // 1. 使用者 Temp（0%–25%）
             var userTemp = Path.GetTempPath();
@@ -36,14 +38,15 @@ public sealed class SystemCleanerScanner : IScannerService
                 ScanCategory.SystemTemp,
                 RiskLevel.Safe,
                 requiresAdmin: false,
-                reason: "應用程式執行時產生的暫存檔",
+                reason: "應用程式執行時產生、超過 24 小時的暫存檔",
                 searchPattern: "*",
                 _exclusionService,
                 items,
                 ref totalBytes,
                 ref skipped,
                 DirectoryScanHelper.CreateStageProgress(progress, 0, 25),
-                cancellationToken);
+                cancellationToken,
+                onlyOlderThanUtc: tempCutoffUtc);
             progress?.Report(new ScanProgress("使用者暫存檔掃描完成", items.Count, totalBytes, 25));
 
             // 2. 系統 Temp（需要管理員權限，25%–50%）
@@ -60,14 +63,15 @@ public sealed class SystemCleanerScanner : IScannerService
                 ScanCategory.SystemTemp,
                 RiskLevel.Safe,
                 requiresAdmin: true,
-                reason: "Windows 系統服務暫存檔",
+                reason: "Windows 系統服務超過 24 小時的暫存檔",
                 searchPattern: "*",
                 _exclusionService,
                 items,
                 ref totalBytes,
                 ref skipped,
                 DirectoryScanHelper.CreateStageProgress(progress, 25, 50),
-                cancellationToken);
+                cancellationToken,
+                onlyOlderThanUtc: tempCutoffUtc);
             progress?.Report(new ScanProgress("系統暫存檔掃描完成", items.Count, totalBytes, 50));
 
             // 3. 資源回收筒（50%–55%）
@@ -76,16 +80,16 @@ public sealed class SystemCleanerScanner : IScannerService
             {
                 items.Add(new ScanItem
                 {
-                    IsSelected = true,
+                    IsSelected = false,
                     FullPath = "shell:RecycleBinFolder",
                     DisplayName = $"資源回收筒（{recycleCount} 個項目）",
                     GroupName = "資源回收筒",
                     Category = ScanCategory.RecycleBin,
-                    RiskLevel = RiskLevel.Safe,
+                    RiskLevel = RiskLevel.Review,
                     SizeBytes = recycleSize,
                     LastAccessTime = DateTime.Now,
                     RequiresAdmin = false,
-                    Reason = "清空資源回收筒內的所有項目"
+                    Reason = "永久刪除資源回收筒內的所有項目，無法復原"
                 });
                 totalBytes += recycleSize;
             }

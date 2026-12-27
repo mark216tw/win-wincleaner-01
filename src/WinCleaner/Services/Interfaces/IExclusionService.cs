@@ -10,4 +10,10 @@ public interface IExclusionService
     Task RemoveRuleAsync(string pattern, CancellationToken cancellationToken = default);
     bool IsExcluded(string path);
     bool IsExcludedNormalized(ReadOnlySpan<char> normalizedPath);
+
+    /// <summary>系統或使用者的關鍵目錄：內容可清理，但整個目錄不可刪除。</summary>
+    bool IsCriticalDirectory(string path);
+
+    /// <summary>資料夾內是否含有受保護或白名單項目。</summary>
+    bool ContainsExcludedContent(string directory, CancellationToken cancellationToken = default);
 }

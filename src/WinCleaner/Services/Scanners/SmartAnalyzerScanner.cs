@@ -106,31 +106,8 @@ public sealed class SmartAnalyzerScanner : IScannerService
                 },
                 maxFullHashBytes,
                 _ => oversizedSkippedCount++);
-            foreach (var group in duplicateGroups)
-            {
-                var keeper = group[0];
-                foreach (var dupe in group.Skip(1))
-                {
-                    if (!seenPaths.Add(dupe.FullName))
-                    {
-                        continue;
-                    }
-
-                    items.Add(new ScanItem
-                    {
-                        IsSelected = false,
-                        FullPath = dupe.FullName,
-                        DisplayName = dupe.Name,
-                        GroupName = "重複檔案",
-                        Category = ScanCategory.DuplicateFile,
-                        RiskLevel = RiskLevel.Review,
-                        SizeBytes = dupe.Length,
-                        LastAccessTime = dupe.LastAccessTime,
-                        Reason = $"與 {keeper.FullName} 內容完全相同"
-                    });
-                    totalBytes += dupe.Length;
-                }
-            }
+            MergeDuplicates(items, duplicateGroups);
+            totalBytes = items.Sum(i => i.SizeBytes);
 
             progress?.Report(new ScanProgress("智慧分析完成", items.Count, totalBytes, 100));
 
@@ -150,6 +127,45 @@ public sealed class SmartAnalyzerScanner : IScannerService
                 SkippedCount = skipped
             };
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// 將重複檔併入清單：多餘副本一律改列「重複檔案」（即使已列為大檔案等），
+    /// 保留份自清單移除，避免所有副本被一起刪除。
+    /// </summary>
+    public static void MergeDuplicates(List<ScanItem> items, IReadOnlyList<IReadOnlyList<FileInfo>> groups)
+    {
+        var replaced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var duplicates = new List<ScanItem>();
+        foreach (var group in groups)
+        {
+            var keeper = group[0];
+            replaced.Add(keeper.FullName);
+            foreach (var dupe in group.Skip(1))
+            {
+                // 同一路徑重複出現時不可視為副本
+                if (!replaced.Add(dupe.FullName))
+                {
+                    continue;
+                }
+
+                duplicates.Add(new ScanItem
+                {
+                    IsSelected = false,
+                    FullPath = dupe.FullName,
+                    DisplayName = dupe.Name,
+                    GroupName = "重複檔案",
+                    Category = ScanCategory.DuplicateFile,
+                    RiskLevel = RiskLevel.Review,
+                    SizeBytes = dupe.Length,
+                    LastAccessTime = dupe.LastAccessTime,
+                    Reason = $"與 {keeper.FullName} 內容完全相同（該份保留，未列入清單）"
+                });
+            }
+        }
+
+        items.RemoveAll(i => replaced.Contains(i.FullPath));
+        items.AddRange(duplicates);
     }
 
     private void CollectFilesAndEmptyFolders(
@@ -261,12 +277,12 @@ public sealed class SmartAnalyzerScanner : IScannerService
                     {
                         items.Add(new ScanItem
                         {
-                            IsSelected = true,
+                            IsSelected = false,
                             FullPath = info.FullName,
                             DisplayName = info.Name,
                             GroupName = "殘留暫存檔",
                             Category = ScanCategory.TempFile,
-                            RiskLevel = RiskLevel.Safe,
+                            RiskLevel = RiskLevel.Review,
                             SizeBytes = info.Length,
                             LastAccessTime = info.LastAccessTime,
                             Reason = $"常見暫存副檔名 ({ext})"

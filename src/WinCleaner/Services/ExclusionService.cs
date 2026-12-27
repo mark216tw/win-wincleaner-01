@@ -16,6 +16,8 @@ public sealed class ExclusionService : IExclusionService
 
     private static readonly string[] HardProtectedPrefixesWithSep = BuildHardProtectedPrefixesWithSep();
 
+    private static readonly HashSet<string> CriticalDirectories = BuildCriticalDirectories();
+
     private readonly string _filePath;
     private readonly ILogger<ExclusionService> _logger;
     private readonly List<ExclusionRule> _rules = [];
@@ -53,6 +55,102 @@ public sealed class ExclusionService : IExclusionService
             EnsureTrailingSeparator(Path.Combine(windowsDir, "SystemApps")),
             EnsureTrailingSeparator(selfDataDir)
         ];
+    }
+
+    private static HashSet<string> BuildCriticalDirectories()
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Environment.SpecialFolder[] folders =
+        [
+            Environment.SpecialFolder.Windows,
+            Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86,
+            Environment.SpecialFolder.CommonApplicationData,
+            Environment.SpecialFolder.UserProfile,
+            Environment.SpecialFolder.ApplicationData,
+            Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolder.DesktopDirectory,
+            Environment.SpecialFolder.MyDocuments,
+            Environment.SpecialFolder.MyPictures,
+            Environment.SpecialFolder.MyVideos,
+            Environment.SpecialFolder.MyMusic
+        ];
+
+        foreach (var folder in folders)
+        {
+            var path = Environment.GetFolderPath(folder);
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                result.Add(path.TrimEnd('\\'));
+            }
+        }
+
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(profile))
+        {
+            result.Add(Path.Combine(profile, "Downloads"));
+            result.Add(Path.Combine(profile, "AppData"));
+            if (Path.GetDirectoryName(profile) is { } usersRoot)
+            {
+                result.Add(usersRoot);
+            }
+        }
+
+        return result;
+    }
+
+    public bool IsCriticalDirectory(string path)
+    {
+        var normalized = NormalizePath(path);
+        if (CriticalDirectories.Contains(normalized))
+        {
+            return true;
+        }
+
+        var prefix = EnsureTrailingSeparator(normalized);
+        return HardProtectedPrefixesWithSep.Any(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool ContainsExcludedContent(string directory, CancellationToken cancellationToken = default)
+    {
+        var prefix = EnsureTrailingSeparator(NormalizePath(directory));
+        var snapshot = _compiled;
+        if (HardProtectedPrefixesWithSep.Concat(snapshot.DirectoryPrefixesWithSep).Concat(snapshot.ExactPaths)
+            .Any(p => p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        // 萬用字元規則無法由路徑前綴判斷，只能走訪內容
+        if (snapshot.WildcardRegexes.Length == 0)
+        {
+            return false;
+        }
+
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint
+        };
+        try
+        {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(prefix, "*", options))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (IsExcludedNormalized(entry.AsSpan()))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "無法檢查資料夾內容，保守視為受保護：{Path}", directory);
+            return true;
+        }
+
+        return false;
     }
 
     public IReadOnlyList<ExclusionRule> Rules

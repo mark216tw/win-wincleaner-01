@@ -11,14 +11,20 @@ public sealed class QuarantineService : IQuarantineService
 {
     public const string QuarantineFolderName = ".WinCleanerQuarantine";
     private const string IndexFileName = "index.json";
+    private const int MinIndexChunkSize = 200;
+    private const int MaxIndexChunks = 20;
     private const int HResultNotSameDevice = unchecked((int)0x80070011);
 
     private readonly ILogger<QuarantineService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Func<string, string?> _resolveRoot;
 
-    public QuarantineService(ILogger<QuarantineService> logger)
+    /// <param name="logger">記錄器。</param>
+    /// <param name="resolveRoot">由完整路徑決定隔離區所在根目錄；預設為磁碟機根目錄。</param>
+    public QuarantineService(ILogger<QuarantineService> logger, Func<string, string?>? resolveRoot = null)
     {
         _logger = logger;
+        _resolveRoot = resolveRoot ?? Path.GetPathRoot;
     }
 
     public async Task<IReadOnlyList<QuarantineEntry>> GetEntriesAsync(CancellationToken cancellationToken = default)
@@ -97,98 +103,89 @@ public sealed class QuarantineService : IQuarantineService
         try
         {
             var indicesByDrive = new Dictionary<string, List<QuarantineEntry>>(StringComparer.OrdinalIgnoreCase);
-            var dirtyDrives = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var all = items.ToList();
+            var total = all.Count;
+            // 分批「先寫索引、再搬移」；批量隨總數放大，避免大量檔案時反覆改寫索引
+            var chunkSize = Math.Max(MinIndexChunkSize, total / MaxIndexChunks);
             var done = 0;
-            var total = items.Count;
             var lastReportTicks = Environment.TickCount64;
 
-            foreach (var (path, isDirectory, sizeBytes) in items)
+            for (var offset = 0; offset < total && !cancellationToken.IsCancellationRequested; offset += chunkSize)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                done++;
-                if (progress is not null)
+                var planned = new List<QuarantineEntry>();
+                foreach (var (path, isDirectory, sizeBytes) in all.Skip(offset).Take(chunkSize))
                 {
-                    var now = Environment.TickCount64;
-                    if (now - lastReportTicks >= 100 || done == total)
+                    var entry = PlanEntry(path, isDirectory, sizeBytes);
+                    if (entry is not null)
                     {
-                        lastReportTicks = now;
-                        progress.Report((done, total, path));
+                        planned.Add(entry);
                     }
                 }
-                if (string.IsNullOrWhiteSpace(path))
-                {
-                    continue;
-                }
 
-                var driveRoot = Path.GetPathRoot(Path.GetFullPath(path));
-                if (string.IsNullOrWhiteSpace(driveRoot))
+                // 索引寫入失敗的磁碟機，本批一律不搬移
+                var ready = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var group in planned.GroupBy(e => e.DriveRoot, StringComparer.OrdinalIgnoreCase))
                 {
-                    continue;
-                }
-
-                try
-                {
-                    var qDir = EnsureQuarantineFolder(driveRoot);
-                    var id = Guid.NewGuid().ToString("N");
-                    var name = Path.GetFileName(path.TrimEnd('\\'));
-                    var targetPath = Path.Combine(qDir, $"{id}_{name}");
-
-                    if (isDirectory)
+                    try
                     {
-                        if (!Directory.Exists(path))
+                        EnsureQuarantineFolder(group.Key);
+                        if (!indicesByDrive.TryGetValue(group.Key, out var index))
                         {
-                            continue;
+                            index = await LoadDriveIndexAsync(group.Key, CancellationToken.None).ConfigureAwait(false);
+                            indicesByDrive[group.Key] = index;
                         }
 
-                        Directory.Move(path, targetPath);
+                        index.AddRange(group);
+                        await SaveDriveIndexAsync(group.Key, index, CancellationToken.None).ConfigureAwait(false);
+                        ready.Add(group.Key);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "寫入隔離區索引失敗，略過該磁碟機的搬移：{Drive}", group.Key);
+                    }
+                }
+
+                var notMoved = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var entry in planned)
+                {
+                    if (!ready.Contains(entry.DriveRoot) ||
+                        cancellationToken.IsCancellationRequested ||
+                        !TryMove(entry))
+                    {
+                        notMoved.Add(entry.Id);
                     }
                     else
                     {
-                        if (!File.Exists(path))
-                        {
-                            continue;
-                        }
-
-                        File.Move(path, targetPath);
+                        moved[entry.OriginalPath] = entry;
                     }
 
-                    var entry = new QuarantineEntry
+                    done++;
+                    var now = Environment.TickCount64;
+                    if (progress is not null && (done == 1 || done == total || now - lastReportTicks >= 100))
                     {
-                        Id = id,
-                        OriginalPath = path,
-                        QuarantinedPath = targetPath,
-                        DriveRoot = driveRoot,
-                        SizeBytes = sizeBytes,
-                        IsDirectory = isDirectory,
-                        QuarantinedAtUtc = DateTime.UtcNow
-                    };
+                        lastReportTicks = now;
+                        progress.Report((done, total, entry.OriginalPath));
+                    }
+                }
 
-                    if (!indicesByDrive.TryGetValue(driveRoot, out var driveEntries))
+                foreach (var driveRoot in ready)
+                {
+                    var index = indicesByDrive[driveRoot];
+                    if (index.RemoveAll(e => notMoved.Contains(e.Id)) == 0)
                     {
-                        driveEntries = await LoadDriveIndexAsync(driveRoot, cancellationToken)
-                            .ConfigureAwait(false);
-                        indicesByDrive[driveRoot] = driveEntries;
+                        continue;
                     }
 
-                    driveEntries.Add(entry);
-                    dirtyDrives.Add(driveRoot);
-                    moved[path] = entry;
+                    try
+                    {
+                        await SaveDriveIndexAsync(driveRoot, index, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        // 多出的索引項目沒有實體檔案，列表時會自動略過
+                        _logger.LogWarning(ex, "更新隔離區索引失敗：{Drive}", driveRoot);
+                    }
                 }
-                catch (IOException ex) when (ex.HResult == HResultNotSameDevice)
-                {
-                    _logger.LogWarning(ex, "跨磁碟區無法直接移至同碟隔離區（可能為掛載點或連結）：{Path}", path);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "移至隔離區失敗：{Path}", path);
-                }
-            }
-
-            // 每個磁碟機只寫回一次 index.json（消除 O(N^2) JSON 序列化與 File.Move）
-            foreach (var driveRoot in dirtyDrives)
-            {
-                await SaveDriveIndexAsync(driveRoot, indicesByDrive[driveRoot], cancellationToken)
-                    .ConfigureAwait(false);
             }
         }
         finally
@@ -197,6 +194,60 @@ public sealed class QuarantineService : IQuarantineService
         }
 
         return moved;
+    }
+
+    private QuarantineEntry? PlanEntry(string path, bool isDirectory, long sizeBytes)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        var driveRoot = _resolveRoot(Path.GetFullPath(path));
+        var exists = isDirectory ? Directory.Exists(path) : File.Exists(path);
+        if (string.IsNullOrWhiteSpace(driveRoot) || !exists)
+        {
+            return null;
+        }
+
+        var id = Guid.NewGuid().ToString("N");
+        return new QuarantineEntry
+        {
+            Id = id,
+            OriginalPath = path,
+            QuarantinedPath = Path.Combine(driveRoot, QuarantineFolderName, $"{id}_{Path.GetFileName(path.TrimEnd('\\'))}"),
+            DriveRoot = driveRoot,
+            SizeBytes = sizeBytes,
+            IsDirectory = isDirectory,
+            QuarantinedAtUtc = DateTime.UtcNow
+        };
+    }
+
+    private bool TryMove(QuarantineEntry entry)
+    {
+        try
+        {
+            if (entry.IsDirectory)
+            {
+                Directory.Move(entry.OriginalPath, entry.QuarantinedPath);
+            }
+            else
+            {
+                File.Move(entry.OriginalPath, entry.QuarantinedPath);
+            }
+
+            return true;
+        }
+        catch (IOException ex) when (ex.HResult == HResultNotSameDevice)
+        {
+            _logger.LogWarning(ex, "跨磁碟區無法直接移至同碟隔離區（可能為掛載點或連結）：{Path}", entry.OriginalPath);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "移至隔離區失敗：{Path}", entry.OriginalPath);
+        }
+
+        return false;
     }
 
     public async Task<bool> RestoreAsync(QuarantineEntry entry, CancellationToken cancellationToken = default)

@@ -36,6 +36,7 @@ public sealed class DeletionService : IDeletionService
             var skipped = 0;
             var failed = 0;
             long freedBytes = 0;
+            long movedBytes = 0;
             var errors = new List<string>();
             var omittedDetails = 0;
             var deletedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -89,6 +90,22 @@ public sealed class DeletionService : IDeletionService
                     continue;
                 }
 
+                if (item.IsDirectory && _exclusionService.IsCriticalDirectory(item.FullPath))
+                {
+                    skipped++;
+                    AddDetail(errors, ref omittedDetails, $"略過（系統或使用者關鍵目錄）：{item.FullPath}");
+                    completedCount++;
+                    continue;
+                }
+
+                if (item.IsDirectory && _exclusionService.ContainsExcludedContent(item.FullPath, cancellationToken))
+                {
+                    skipped++;
+                    AddDetail(errors, ref omittedDetails, $"略過（資料夾內含白名單或受保護項目）：{item.FullPath}");
+                    completedCount++;
+                    continue;
+                }
+
                 eligibleItems.Add(item);
             }
 
@@ -126,17 +143,18 @@ public sealed class DeletionService : IDeletionService
                             if (moved.ContainsKey(item.FullPath))
                             {
                                 deleted++;
-                                freedBytes += item.SizeBytes;
+                                movedBytes += item.SizeBytes;
                                 deletedPaths.Add(item.FullPath);
                             }
-                            else
+                            else if (!cancellationToken.IsCancellationRequested)
                             {
                                 skipped++;
                                 AddDetail(errors, ref omittedDetails, $"略過（移至隔離區失敗，可能使用中、權限不足或跨磁碟區）：{item.FullPath}");
                             }
                         }
 
-                        completedCount = baseCompleted + eligibleItems.Count;
+                        completedCount = baseCompleted +
+                            (cancellationToken.IsCancellationRequested ? moved.Count : eligibleItems.Count);
                         break;
                     }
 
@@ -144,7 +162,12 @@ public sealed class DeletionService : IDeletionService
                     {
                         foreach (var item in eligibleItems)
                         {
-                            cancellationToken.ThrowIfCancellationRequested();
+                            // 已刪除的項目必須回報，因此取消時停止而不拋出例外
+                            if (cancellationToken.IsCancellationRequested)
+                            {
+                                break;
+                            }
+
                             try
                             {
                                 if (DeletePermanent(item))
@@ -197,13 +220,13 @@ public sealed class DeletionService : IDeletionService
                             if (recycled.Contains(item.FullPath))
                             {
                                 deleted++;
-                                freedBytes += item.SizeBytes;
+                                movedBytes += item.SizeBytes;
                                 deletedPaths.Add(item.FullPath);
                             }
                             else
                             {
                                 skipped++;
-                                AddDetail(errors, ref omittedDetails, $"略過（無法移至資源回收筒，可能使用中、權限不足或路徑不支援）：{item.FullPath}");
+                                AddDetail(errors, ref omittedDetails, $"略過（無法移至資源回收筒，可能超過回收筒容量、使用中、權限不足或路徑不支援）：{item.FullPath}");
                                 _logger.LogWarning("略過無法移至資源回收筒的項目：{Path}", item.FullPath);
                             }
                         }
@@ -219,7 +242,8 @@ public sealed class DeletionService : IDeletionService
                 errors.Add($"…其餘 {omittedDetails} 筆已略過顯示，完整紀錄請查看應用程式日誌。");
             }
 
-            progress?.Report(new CleanProgress("清理完成", completedCount, items.Count, 100));
+            var cancelled = cancellationToken.IsCancellationRequested;
+            progress?.Report(new CleanProgress(cancelled ? "已取消清理" : "清理完成", completedCount, items.Count, 100));
 
             return new DeleteResult
             {
@@ -227,6 +251,8 @@ public sealed class DeletionService : IDeletionService
                 SkippedCount = skipped,
                 FailedCount = failed,
                 FreedBytes = freedBytes,
+                MovedBytes = movedBytes,
+                IsCancelled = cancelled,
                 Errors = errors,
                 DeletedPaths = deletedPaths
             };

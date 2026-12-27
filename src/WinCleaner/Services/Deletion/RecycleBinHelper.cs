@@ -1,15 +1,19 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32;
 
 namespace Com.WinCleaner.Services.Deletion;
 
 public static class RecycleBinHelper
 {
-    private const uint FoDelete = 0x0003;
     private const ushort FofSilent = 0x0004;
     private const ushort FofNoConfirmation = 0x0010;
     private const ushort FofAllowUndo = 0x0040;
     private const ushort FofNoErrorUi = 0x0400;
+
+    private const uint TsfDeleteRecycleIfPossible = 0x00000080;
+    private const int HResultAbort = unchecked((int)0x80004004);
 
     private const uint FofxRecycleOnDelete = 0x00080000;
     private const uint FofFlags = FofAllowUndo | FofNoConfirmation | FofSilent | FofNoErrorUi | FofxRecycleOnDelete;
@@ -24,37 +28,21 @@ public static class RecycleBinHelper
 
     public static bool MoveToRecycleBin(string path)
     {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return false;
-        }
+        return !string.IsNullOrWhiteSpace(path) &&
+               FilterRecyclable([path]).Count == 1 &&
+               RecycleCore(path);
+    }
 
+    private static bool RecycleCore(string path)
+    {
         if (RunOnSta(() => TryMoveViaIFileOperation(path)))
         {
             return true;
         }
 
-        // 若部分情境下檔案已移入回收筒但 COM 回傳非零，避免誤判
-        if (!File.Exists(path) && !Directory.Exists(path))
-        {
-            return true;
-        }
-
-        // Fallback：舊版 SHFileOperation（僅適用一般長度路徑）
-        if (path.Length >= 260)
-        {
-            return false;
-        }
-
-        var fileOp = new ShFileOpStruct
-        {
-            wFunc = FoDelete,
-            pFrom = path + '\0' + '\0',
-            fFlags = FofAllowUndo | FofNoConfirmation | FofSilent | FofNoErrorUi
-        };
-
-        var result = SHFileOperation(ref fileOp);
-        return result == 0 && !fileOp.fAnyOperationsAborted;
+        // 若部分情境下檔案已移入回收筒但 COM 回傳非零，避免誤判。
+        // 不可退回 SHFileOperation：超過回收筒容量時它會直接永久刪除。
+        return !File.Exists(path) && !Directory.Exists(path);
     }
 
     /// <summary>
@@ -64,6 +52,7 @@ public static class RecycleBinHelper
     public static HashSet<string> MoveBatchToRecycleBin(IReadOnlyCollection<string> paths)
     {
         var succeeded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        paths = FilterRecyclable(paths);
         if (paths.Count == 0)
         {
             return succeeded;
@@ -72,7 +61,7 @@ public static class RecycleBinHelper
         if (paths.Count == 1)
         {
             var single = paths.First();
-            if (MoveToRecycleBin(single))
+            if (RecycleCore(single))
             {
                 succeeded.Add(single);
             }
@@ -113,13 +102,94 @@ public static class RecycleBinHelper
                 continue;
             }
 
-            if (MoveToRecycleBin(path))
+            if (RecycleCore(path))
             {
                 succeeded.Add(path);
             }
         }
 
         return succeeded;
+    }
+
+    /// <summary>
+    /// 排除放不進回收筒的檔案。超過容量的單一檔案 Shell 會直接永久刪除，且刪除前回呼無法分辨，必須事先擋下。
+    /// 資料夾由 <see cref="RecycleOnlySink"/> 把關。
+    /// </summary>
+    private static List<string> FilterRecyclable(IReadOnlyCollection<string> paths)
+    {
+        var result = new List<string>(paths.Count);
+        var remaining = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+
+            var file = new FileInfo(path);
+            if (!file.Exists)
+            {
+                result.Add(path);
+                continue;
+            }
+
+            var root = Path.GetPathRoot(file.FullName) ?? string.Empty;
+            if (!remaining.TryGetValue(root, out var capacity))
+            {
+                capacity = GetRecycleCapacityBytes(root);
+            }
+
+            // 同一批的累計大小也不可超過容量，否則較早放入的項目會被擠出
+            if (file.Length <= capacity)
+            {
+                remaining[root] = capacity - file.Length;
+                result.Add(path);
+            }
+        }
+
+        return result;
+    }
+
+    private static long GetRecycleCapacityBytes(string root)
+    {
+        try
+        {
+            var drive = new DriveInfo(root);
+            if (drive.DriveType != DriveType.Fixed)
+            {
+                return 0;
+            }
+
+            var volumeName = new StringBuilder(64);
+            if (GetVolumeNameForVolumeMountPoint(root, volumeName, volumeName.Capacity))
+            {
+                // 格式為 \\?\Volume{GUID}\
+                var name = volumeName.ToString();
+                var start = name.IndexOf('{');
+                var end = name.IndexOf('}');
+                if (start >= 0 && end > start)
+                {
+                    using var key = Registry.CurrentUser.OpenSubKey(
+                        $@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{name[start..(end + 1)]}");
+                    if (key?.GetValue("NukeOnDelete") is 1)
+                    {
+                        return 0;
+                    }
+
+                    if (key?.GetValue("MaxCapacity") is int megabytes)
+                    {
+                        return megabytes * 1024L * 1024L;
+                    }
+                }
+            }
+
+            // 尚無設定值時取保守估計
+            return drive.TotalSize / 20;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            return 0;
+        }
     }
 
     private static T RunOnSta<T>(Func<T> action)
@@ -203,6 +273,8 @@ public static class RecycleBinHelper
                 return false;
             }
 
+            fileOp.Advise(new RecycleOnlySink(), out _);
+
             var riid = typeof(IShellItem).GUID;
             if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref riid, out shellItem) != 0 || shellItem is null)
             {
@@ -257,6 +329,7 @@ public static class RecycleBinHelper
                 return false;
             }
 
+            fileOp.Advise(new RecycleOnlySink(), out _);
             var riid = typeof(IShellItem).GUID;
             foreach (var path in paths)
             {
@@ -314,7 +387,7 @@ public static class RecycleBinHelper
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IFileOperation
     {
-        int Advise(IntPtr pfops, out uint pdwCookie);
+        int Advise(IFileOperationProgressSink pfops, out uint pdwCookie);
         int Unadvise(uint dwCookie);
         int SetOperationFlags(uint dwOperationFlags);
         int SetProgressMessage([MarshalAs(UnmanagedType.LPWStr)] string pszMessage);
@@ -337,6 +410,51 @@ public static class RecycleBinHelper
     }
 
     [ComImport]
+    [Guid("04B0F1A7-9490-44BC-96E1-4296A31252E2")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IFileOperationProgressSink
+    {
+        [PreserveSig] int StartOperations();
+        [PreserveSig] int FinishOperations(int hr);
+        [PreserveSig] int PreRenameItem(uint flags, IntPtr item, IntPtr name);
+        [PreserveSig] int PostRenameItem(uint flags, IntPtr item, IntPtr name, int hr, IntPtr created);
+        [PreserveSig] int PreMoveItem(uint flags, IntPtr item, IntPtr folder, IntPtr name);
+        [PreserveSig] int PostMoveItem(uint flags, IntPtr item, IntPtr folder, IntPtr name, int hr, IntPtr created);
+        [PreserveSig] int PreCopyItem(uint flags, IntPtr item, IntPtr folder, IntPtr name);
+        [PreserveSig] int PostCopyItem(uint flags, IntPtr item, IntPtr folder, IntPtr name, int hr, IntPtr created);
+        [PreserveSig] int PreDeleteItem(uint flags, IntPtr item);
+        [PreserveSig] int PostDeleteItem(uint flags, IntPtr item, int hr, IntPtr created);
+        [PreserveSig] int PreNewItem(uint flags, IntPtr folder, IntPtr name);
+        [PreserveSig] int PostNewItem(uint flags, IntPtr folder, IntPtr name, IntPtr template, uint attributes, int hr, IntPtr created);
+        [PreserveSig] int UpdateProgress(uint total, uint soFar);
+        [PreserveSig] int ResetTimer();
+        [PreserveSig] int PauseTimer();
+        [PreserveSig] int ResumeTimer();
+    }
+
+    private sealed class RecycleOnlySink : IFileOperationProgressSink
+    {
+        public int StartOperations() => 0;
+        public int FinishOperations(int hr) => 0;
+        public int PreRenameItem(uint flags, IntPtr item, IntPtr name) => 0;
+        public int PostRenameItem(uint flags, IntPtr item, IntPtr name, int hr, IntPtr created) => 0;
+        public int PreMoveItem(uint flags, IntPtr item, IntPtr folder, IntPtr name) => 0;
+        public int PostMoveItem(uint flags, IntPtr item, IntPtr folder, IntPtr name, int hr, IntPtr created) => 0;
+        public int PreCopyItem(uint flags, IntPtr item, IntPtr folder, IntPtr name) => 0;
+        public int PostCopyItem(uint flags, IntPtr item, IntPtr folder, IntPtr name, int hr, IntPtr created) => 0;
+        // 系統未打算放入回收筒（超過容量、磁碟機不支援等）時中止，避免靜默永久刪除
+        public int PreDeleteItem(uint flags, IntPtr item) =>
+            (flags & TsfDeleteRecycleIfPossible) != 0 ? 0 : HResultAbort;
+        public int PostDeleteItem(uint flags, IntPtr item, int hr, IntPtr created) => 0;
+        public int PreNewItem(uint flags, IntPtr folder, IntPtr name) => 0;
+        public int PostNewItem(uint flags, IntPtr folder, IntPtr name, IntPtr template, uint attributes, int hr, IntPtr created) => 0;
+        public int UpdateProgress(uint total, uint soFar) => 0;
+        public int ResetTimer() => 0;
+        public int PauseTimer() => 0;
+        public int ResumeTimer() => 0;
+    }
+
+    [ComImport]
     [Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IShellItem
@@ -346,23 +464,6 @@ public static class RecycleBinHelper
         int GetDisplayName(uint sigdnName, out IntPtr ppszName);
         int GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
         int Compare(IShellItem psi, uint hint, out int piOrder);
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct ShFileOpStruct
-    {
-        public IntPtr hwnd;
-        public uint wFunc;
-        [MarshalAs(UnmanagedType.LPWStr)]
-        public string pFrom;
-        [MarshalAs(UnmanagedType.LPWStr)]
-        public string? pTo;
-        public ushort fFlags;
-        [MarshalAs(UnmanagedType.Bool)]
-        public bool fAnyOperationsAborted;
-        public IntPtr hNameMappings;
-        [MarshalAs(UnmanagedType.LPWStr)]
-        public string? lpszProgressTitle;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -380,8 +481,12 @@ public static class RecycleBinHelper
         ref Guid riid,
         out IShellItem? ppv);
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHFileOperation(ref ShFileOpStruct fileOp);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumeNameForVolumeMountPoint(
+        string lpszVolumeMountPoint,
+        StringBuilder lpszVolumeName,
+        int cchBufferLength);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHQueryRecycleBin(string? pszRootPath, ref ShQueryRbInfo pSHQueryRBInfo);

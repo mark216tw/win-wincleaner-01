@@ -299,7 +299,7 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
                 CurrentNode.Children.Remove(node);
             }
 
-            StatusText = $"已{actionLabel}：{node.Name}（釋放 {ByteSizeFormatter.Format(result.FreedBytes)}）";
+            StatusText = $"已{actionLabel}：{node.Name}（{DeleteResultFormatter.DescribeSize(result)}）";
         }
         else
         {

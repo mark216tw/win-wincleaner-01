@@ -57,6 +57,34 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="BackIconButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{StaticResource ControlCornerRadius}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource HoverBackgroundBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.75" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid Style="{StaticResource RootGridPaddingStyle}">
@@ -250,10 +278,23 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <TextBlock Text="{Binding GroupFilterText}"
-                           Style="{StaticResource CaptionTextStyle}"
-                           Margin="12,8"
-                           Visibility="{Binding DataContext.IsDetailView, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}" />
+                <StackPanel Orientation="Horizontal"
+                            Margin="8,4,12,4"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding GroupFilterText, Converter={StaticResource StringNotEmptyToVisibility}}">
+                    <Button Content="&#xE72B;"
+                            Style="{StaticResource BackIconButtonStyle}"
+                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            FontSize="{StaticResource FontSizeCaption}"
+                            Command="{Binding ShowSummaryCommand}"
+                            Margin="0,0,4,0"
+                            VerticalAlignment="Center"
+                            ToolTipService.ToolTip="返回分類彙總"
+                            AutomationProperties.Name="返回分類彙總" />
+                    <TextBlock Text="{Binding GroupFilterText}"
+                               Style="{StaticResource CaptionTextStyle}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
 
                 <DataGrid ItemsSource="{Binding Groups}"
                           Grid.Row="1"

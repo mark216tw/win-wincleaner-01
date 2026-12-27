@@ -4,6 +4,20 @@
 
 ---
 
+## 2026-12-27 - v1.9.2
+
+### 目標
+在「只顯示分類」明細標題左側新增返回箭頭，方便一鍵回到分類彙總。
+
+### 變更
+- `src/WinCleaner/Views/CleanerView.xaml`：新增 `BackIconButtonStyle`，於 `GroupFilterText` 左側加入返回箭頭按鈕（綁定 `ShowSummaryCommand`）；僅在有分類篩選文字時顯示該列，避免「逐檔明細」出現空白列。
+- `Directory.Build.props`：版本遞增至 `1.9.2`。
+
+### 待辦／已知限制
+- 尚未於實機 UI 目測確認間距與深色模式 hover 樣式。
+
+---
+
 ## 2026-12-27 - v1.9.1（文件同步與 GitHub Release）
 
 ### 目標

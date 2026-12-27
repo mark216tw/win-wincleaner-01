@@ -143,20 +143,4 @@ public sealed class DeletionSafetyTests : IDisposable
 
         Assert.Equal(old, Assert.Single(items).FullPath);
     }
-
-    [Fact]
-    public void MergeDuplicates_ReplacesListedCopiesAndHidesKeeper()
-    {
-        var keeper = CreateFile("dup/a.bin");
-        var copy = CreateFile("dup/b.bin");
-        var items = new List<ScanItem> { Item(keeper), Item(copy) };
-
-        SmartAnalyzerScanner.MergeDuplicates(
-            items, [new[] { new FileInfo(keeper), new FileInfo(copy), new FileInfo(keeper) }]);
-
-        var only = Assert.Single(items);
-        Assert.Equal(copy, only.FullPath);
-        Assert.Equal(ScanCategory.DuplicateFile, only.Category);
-        Assert.False(only.IsSelected);
-    }
 }

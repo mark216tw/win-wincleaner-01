@@ -63,7 +63,7 @@
   <data name="AboutFeaturesTitle" xml:space="preserve"><value>主要功能說明</value></data>
   <data name="AboutFeatures" xml:space="preserve"><value>• 系統清理：掃描與清理系統／使用者暫存、資源回收筒、縮圖快取、Windows 更新殘留與錯誤報告。
 • 瀏覽器快取：支援 Edge、Chrome、Firefox、Brave 快取清理，嚴格保留書籤、密碼與 Cookie。
-• 智慧分析：本地偵測大檔案、重複檔案（三階段雜湊）、久未存取檔案、空資料夾與舊安裝檔。
+• 智慧分析：本地偵測大檔案、久未存取檔案、空資料夾與舊安裝檔。
 • 自訂掃描與白名單：建立自訂掃描規則，並透過排除清單保護重要路徑不被誤刪。
 • 空間視覺化：以區塊圖呈現磁碟與資料夾佔用比例，支援點擊鑽取與右鍵操作。
 • 安全刪除與隔離區：預設移至資源回收筒，另支援可還原的同磁碟機隔離區與永久刪除二次確認。</value></data>

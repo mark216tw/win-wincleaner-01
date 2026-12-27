@@ -118,7 +118,7 @@ public sealed partial class MainViewModel : ObservableObject
             notificationService: notificationService);
         _pageCache["SmartAnalyzer"] = new CleanerViewModel(
             Resources.NavSmartAnalyzer,
-            "本地啟發式規則分析大檔案、重複檔案（三階段雜湊）、久未存取檔案、空資料夾與舊安裝檔。",
+            "本地啟發式規則分析大檔案、久未存取檔案、空資料夾與舊安裝檔。",
             smartAnalyzerScanner,
             deletionService,
             exclusionService,

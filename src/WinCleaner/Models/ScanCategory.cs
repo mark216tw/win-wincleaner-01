@@ -9,7 +9,6 @@ public enum ScanCategory
     LogsAndDumps,
     BrowserCache,
     LargeFile,
-    DuplicateFile,
     StaleFile,
     EmptyFolder,
     OldInstaller,

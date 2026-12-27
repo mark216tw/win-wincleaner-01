@@ -258,7 +258,10 @@ public sealed class QuarantineService : IQuarantineService
         return false;
     }
 
-    public async Task<bool> RestoreAsync(QuarantineEntry entry, CancellationToken cancellationToken = default)
+    public async Task<bool> RestoreAsync(
+        QuarantineEntry entry,
+        CancellationToken cancellationToken = default,
+        Action<string>? onFailure = null)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -266,6 +269,7 @@ public sealed class QuarantineService : IQuarantineService
             if (!IsTrusted(entry))
             {
                 _logger.LogWarning("拒絕還原不合法的隔離項目：{Path}", entry.QuarantinedPath);
+                onFailure?.Invoke("隔離索引內容不合法，已拒絕還原");
                 return false;
             }
 
@@ -280,6 +284,7 @@ public sealed class QuarantineService : IQuarantineService
             {
                 if (!Directory.Exists(entry.QuarantinedPath))
                 {
+                    onFailure?.Invoke("隔離區中找不到此資料夾");
                     return false;
                 }
 
@@ -294,6 +299,7 @@ public sealed class QuarantineService : IQuarantineService
             {
                 if (!File.Exists(entry.QuarantinedPath))
                 {
+                    onFailure?.Invoke("隔離區中找不到此檔案");
                     return false;
                 }
 
@@ -316,6 +322,7 @@ public sealed class QuarantineService : IQuarantineService
         catch (Exception ex)
         {
             _logger.LogError(ex, "從隔離區還原失敗：{Path}", entry.QuarantinedPath);
+            onFailure?.Invoke(ex.Message);
             return false;
         }
         finally

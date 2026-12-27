@@ -40,7 +40,7 @@
   <data name="ElevationBadgeAdmin" xml:space="preserve"><value>目前為系統管理員權限</value></data>
   <data name="RestartAsAdmin" xml:space="preserve"><value>以系統管理員身分重新啟動</value></data>
   <data name="OverviewSubtitle" xml:space="preserve"><value>檢視本機磁碟狀態與空間使用概況</value></data>
-  <data name="QuickScan" xml:space="preserve"><value>快速掃描</value></data>
+  <data name="QuickScan" xml:space="preserve"><value>一鍵掃描</value></data>
   <data name="RefreshDrives" xml:space="preserve"><value>重新整理</value></data>
   <data name="QuarantineReminderTitle" xml:space="preserve"><value>隔離區到期提醒</value></data>
   <data name="SettingsTitle" xml:space="preserve"><value>設定</value></data>

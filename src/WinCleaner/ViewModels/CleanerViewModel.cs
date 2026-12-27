@@ -81,6 +81,20 @@ public sealed partial class CleanerViewModel : ObservableObject
     [ObservableProperty]
     private bool _showElevationButton;
 
+    [ObservableProperty]
+    private bool _showRescanButton;
+
+    [ObservableProperty]
+    private IReadOnlyList<ScanGroup> _groups = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSummaryView))]
+    private bool _isDetailView;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GroupFilterText))]
+    private ScanGroup? _groupFilter;
+
     public CleanerViewModel(
         string title,
         string subtitle,
@@ -133,6 +147,12 @@ public sealed partial class CleanerViewModel : ObservableObject
 
     public ICollectionView? ItemsView => _itemsView;
 
+    public bool IsSummaryView => !IsDetailView;
+    public string? GroupFilterText => GroupFilter is null ? null : $"只顯示分類：{GroupFilter.Name}（{GroupFilter.RiskLabel}）";
+
+    /// <summary>最近一次掃描是否完整結束（未取消、未失敗）。</summary>
+    public bool LastScanSucceeded { get; private set; }
+
     public bool IsBusy => IsScanning || IsCleaning;
     public bool CanExecuteAction => !IsBusy;
     public string ProgressPercentText => $"{Math.Clamp((int)Math.Round(ProgressPercent), 0, 100)}%";
@@ -142,7 +162,8 @@ public sealed partial class CleanerViewModel : ObservableObject
     public int VisibleItemCount => _visibleItemCount;
 
     public bool IsFilterActive =>
-        SelectedRiskFilter.HasValue || !string.IsNullOrWhiteSpace(SearchText);
+        SelectedRiskFilter.HasValue || !string.IsNullOrWhiteSpace(SearchText) ||
+        (IsDetailView && GroupFilter is not null);
 
     public string EmptyStateText
     {
@@ -233,6 +254,7 @@ public sealed partial class CleanerViewModel : ObservableObject
         }
 
         UpdateVisibleItemCount();
+        RebuildGroups();
         OnPropertyChanged(nameof(ItemsView));
         OnPropertyChanged(nameof(VisibleItemCount));
         OnPropertyChanged(nameof(ShowEmptyState));
@@ -244,6 +266,7 @@ public sealed partial class CleanerViewModel : ObservableObject
     {
         _itemsView?.Refresh();
         UpdateVisibleItemCount();
+        RebuildGroups();
         OnPropertyChanged(nameof(VisibleItemCount));
         OnPropertyChanged(nameof(ShowEmptyState));
         OnPropertyChanged(nameof(EmptyStateText));
@@ -274,6 +297,17 @@ public sealed partial class CleanerViewModel : ObservableObject
             return false;
         }
 
+        if (IsDetailView && GroupFilter is not null &&
+            (item.GroupName != GroupFilter.Name || item.RiskLevel != GroupFilter.RiskLevel))
+        {
+            return false;
+        }
+
+        return MatchesSearchAndRisk(item);
+    }
+
+    private bool MatchesSearchAndRisk(ScanItem item)
+    {
         if (SelectedRiskFilter.HasValue && item.RiskLevel != SelectedRiskFilter.Value)
         {
             return false;
@@ -289,6 +323,62 @@ public sealed partial class CleanerViewModel : ObservableObject
         }
 
         return true;
+    }
+
+    private void RebuildGroups()
+    {
+        Groups = ScanGroup.Build(Items.Where(MatchesSearchAndRisk), SetGroupSelection);
+    }
+
+    private void RefreshGroupSelection()
+    {
+        foreach (var group in Groups)
+        {
+            group.RefreshSelection();
+        }
+    }
+
+    private void SetGroupSelection(ScanGroup group, bool select)
+    {
+        if (IsBusy)
+        {
+            group.RefreshSelection();
+            return;
+        }
+
+        _suppressSelectionSummary = true;
+        try
+        {
+            foreach (var item in group.Items)
+            {
+                item.IsSelected = select;
+            }
+        }
+        finally
+        {
+            _suppressSelectionSummary = false;
+        }
+
+        RecalculateSelection();
+    }
+
+    [RelayCommand]
+    private void ShowGroupDetails(ScanGroup? group)
+    {
+        GroupFilter = group;
+        IsDetailView = true;
+        RefreshFilter();
+    }
+
+    [RelayCommand]
+    private void ShowAllDetails() => ShowGroupDetails(null);
+
+    [RelayCommand]
+    private void ShowSummary()
+    {
+        GroupFilter = null;
+        IsDetailView = false;
+        RefreshFilter();
     }
 
     private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -311,6 +401,7 @@ public sealed partial class CleanerViewModel : ObservableObject
             _selectedBytes = Math.Max(0, _selectedBytes - item.SizeBytes);
         }
 
+        Groups.FirstOrDefault(g => g.Name == item.GroupName && g.RiskLevel == item.RiskLevel)?.RefreshSelection();
         OnPropertyChanged(nameof(SelectionSummary));
     }
 
@@ -337,6 +428,7 @@ public sealed partial class CleanerViewModel : ObservableObject
 
         _selectedCount = count;
         _selectedBytes = bytes;
+        RefreshGroupSelection();
         OnPropertyChanged(nameof(SelectionSummary));
     }
 
@@ -377,6 +469,10 @@ public sealed partial class CleanerViewModel : ObservableObject
         ErrorDetails = [];
         OnPropertyChanged(nameof(HasErrorDetails));
         ShowElevationButton = false;
+        ShowRescanButton = false;
+        LastScanSucceeded = false;
+        GroupFilter = null;
+        IsDetailView = false;
         DetachItemHandlers();
         Items = [];
         HasResults = false;
@@ -416,6 +512,8 @@ public sealed partial class CleanerViewModel : ObservableObject
                 _elevationService is not null &&
                 !_elevationService.IsRunningAsAdministrator &&
                 result.Items.Any(i => i.RequiresAdmin);
+            ShowRescanButton = result.HasRunningBrowsers;
+            LastScanSucceeded = true;
             StatusText = Items.Count > 0
                 ? $"掃描完成：共 {Items.Count} 項（{ByteSizeFormatter.Format(result.TotalBytes)}），略過 {result.SkippedCount} 個無法存取項目。"
                 : "太棒了！沒有找到可清理的項目。";

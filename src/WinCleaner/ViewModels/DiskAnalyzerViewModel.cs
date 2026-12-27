@@ -18,6 +18,7 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
     private readonly IExclusionService _exclusionService;
     private readonly IDeletionService _deletionService;
     private readonly ISettingsService _settingsService;
+    private readonly ICleanupHistoryService _historyService;
     private readonly ILogger<DiskAnalyzerViewModel> _logger;
     private readonly List<DiskTreeNode> _breadcrumbs = [];
     private CancellationTokenSource? _cts;
@@ -42,8 +43,10 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
         IExclusionService exclusionService,
         IDeletionService deletionService,
         ISettingsService settingsService,
+        ICleanupHistoryService historyService,
         ILogger<DiskAnalyzerViewModel> logger)
     {
+        _historyService = historyService;
         _analyzerService = analyzerService;
         _exclusionService = exclusionService;
         _deletionService = deletionService;
@@ -52,13 +55,28 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
         RefreshQuickDrives();
     }
 
+    [ObservableProperty]
+    private bool _isDeleting;
+
+    public string? EmptyHint => IsAnalyzing
+        ? null
+        : CurrentNode is null
+            ? "選擇磁碟機或資料夾後按「開始分析」，這裡會顯示各項目佔用的空間。"
+            : CurrentChildren.Count == 0 ? "此資料夾沒有可顯示的項目。" : null;
+
     public ObservableCollection<DiskTreeNode> CurrentChildren { get; } = [];
     public ObservableCollection<DiskTreeNode> Breadcrumbs { get; } = [];
     public ObservableCollection<string> QuickDrives { get; } = [];
 
-    public bool CanAnalyze => !IsAnalyzing;
+    public bool CanAnalyze => !IsAnalyzing && !IsDeleting;
 
-    partial void OnIsAnalyzingChanged(bool value) => OnPropertyChanged(nameof(CanAnalyze));
+    partial void OnIsAnalyzingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanAnalyze));
+        OnPropertyChanged(nameof(EmptyHint));
+    }
+
+    partial void OnIsDeletingChanged(bool value) => OnPropertyChanged(nameof(CanAnalyze));
 
     public void RefreshQuickDrives()
     {
@@ -93,7 +111,7 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
     [RelayCommand]
     private async Task SelectQuickDriveAsync(string? driveRoot)
     {
-        if (string.IsNullOrWhiteSpace(driveRoot) || IsAnalyzing)
+        if (string.IsNullOrWhiteSpace(driveRoot) || !CanAnalyze)
         {
             return;
         }
@@ -119,7 +137,7 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
     [RelayCommand]
     private async Task AnalyzeAsync()
     {
-        if (IsAnalyzing || string.IsNullOrWhiteSpace(TargetPath))
+        if (!CanAnalyze || string.IsNullOrWhiteSpace(TargetPath))
         {
             return;
         }
@@ -130,6 +148,7 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
         Breadcrumbs.Clear();
         CanNavigateUp = false;
         CurrentChildren.Clear();
+        CurrentNode = null;
         StatusText = "正在計算目錄大小…";
 
         try
@@ -253,11 +272,13 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
     [RelayCommand]
     private async Task DeleteNodeAsync(DiskTreeNode? node)
     {
-        if (node is null || IsAnalyzing)
+        if (node is null || IsAnalyzing || IsDeleting)
         {
             return;
         }
 
+        // 先記下刪除當下的路徑層級；刪除期間使用者仍可能切換資料夾
+        var ancestors = _breadcrumbs.ToList();
         var strategy = _settingsService.Current.DefaultDeleteStrategy;
         var actionLabel = strategy switch
         {
@@ -290,21 +311,44 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
             IsSelected = true
         };
 
-        var result = await _deletionService.DeleteAsync([scanItem], strategy);
-        if (result.DeletedCount > 0)
+        IsDeleting = true;
+        StatusText = $"正在{actionLabel}：{node.Name}…";
+        try
         {
-            CurrentChildren.Remove(node);
-            if (CurrentNode is not null)
+            var result = await _deletionService.DeleteAsync([scanItem], strategy);
+            if (result.DeletedCount == 0)
             {
-                CurrentNode.Children.Remove(node);
+                var reason = result.Errors.FirstOrDefault() ?? "檔案可能被鎖定或權限不足。";
+                StatusText = $"無法刪除 {node.Name}：{reason}";
+                return;
             }
 
+            DiskTreePruner.Remove(ancestors, node);
+            if (CurrentNode is not null)
+            {
+                ShowNode(CurrentNode);
+            }
+
+            await _historyService.RecordAsync(new CleanupHistoryEntry
+            {
+                Timestamp = DateTime.Now,
+                ModuleName = "磁碟空間視覺化",
+                DeletedCount = result.DeletedCount,
+                SkippedCount = result.SkippedCount,
+                FailedCount = result.FailedCount,
+                FreedBytes = result.FreedBytes,
+                Strategy = strategy
+            });
             StatusText = $"已{actionLabel}：{node.Name}（{DeleteResultFormatter.DescribeSize(result)}）";
         }
-        else
+        catch (Exception ex)
         {
-            var reason = result.Errors.FirstOrDefault() ?? "檔案可能被鎖定或權限不足。";
-            StatusText = $"無法刪除 {node.Name}：{reason}";
+            _logger.LogError(ex, "刪除失敗：{Path}", node.FullPath);
+            StatusText = $"無法刪除 {node.Name}：{ex.Message}";
+        }
+        finally
+        {
+            IsDeleting = false;
         }
     }
 
@@ -325,5 +369,7 @@ public sealed partial class DiskAnalyzerViewModel : ObservableObject
         {
             CurrentChildren.Add(child);
         }
+
+        OnPropertyChanged(nameof(EmptyHint));
     }
 }

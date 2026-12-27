@@ -4,6 +4,25 @@
 
 ---
 
+## 2026-12-27 - v1.9.0
+
+### 目標
+依介面檢視結果改善五項：分類彙總、控制項樣式與深色模式、一鍵掃描、介面小修、刪除回饋。
+
+### 變更
+- `Styles/ControlStyles.xaml`、`Helpers/Placeholder.cs`：內建控制項的主題樣式與提示文字；`ThemeService` 同步標題列深淺色。
+- `Models/ScanGroup.cs`、`CleanerView(Model)`：分類彙總與逐檔明細切換。
+- `OverviewView(Model)`、`MainViewModel`：一鍵掃描三個清理模組。
+- `DiskAnalyzerViewModel`、`Helpers/DiskTreePruner.cs`：刪除進度、上層大小更新、寫入清理紀錄。
+- `QuarantineService.RestoreAsync` 新增失敗原因回呼。
+- 新增 `ScanGroupTests`、`DiskTreePrunerTests`；版本 1.9.0。
+
+### 待辦／已知限制
+- 掃描仍逐檔建立項目，彙總只改善顯示與操作，記憶體用量不變。
+- 空間視覺化刪除與隔離區還原失敗畫面未以實際刪除操作驗證。
+- 深色模式實機確認：一鍵掃描、分類彙總、分類核取（UI Automation 切換會套用）、逐檔明細、自訂掃描、空間視覺化空狀態、設定頁、提權對話框；淺色模式確認總覽與自訂掃描。
+- 下拉選單展開、右鍵選單、隔離區頁與有資料的空間視覺化畫面未實機確認。
+
 ## 2026-12-27 - v1.8.1
 
 ### 目標

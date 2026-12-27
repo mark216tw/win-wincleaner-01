@@ -41,6 +41,8 @@
                     <Button Content="{x:Static res:Resources.QuickScan}"
                             Style="{StaticResource PrimaryButtonStyle}"
                             Command="{Binding StartQuickScanCommand}"
+                            IsEnabled="{Binding CanQuickScan}"
+                            ToolTipService.ToolTip="一次掃描系統暫存、瀏覽器快取與開發者快取（不會刪除任何檔案）"
                             AutomationProperties.Name="{x:Static res:Resources.QuickScan}" />
                 </StackPanel>
             </Grid>
@@ -66,6 +68,61 @@
                             Padding="12,6"
                             Margin="12,0,0,0" />
                 </Grid>
+            </Border>
+
+            <!-- 一鍵掃描進度與結果 -->
+            <Border Style="{StaticResource CardStyle}"
+                    Margin="0,0,0,16"
+                    Visibility="{Binding IsQuickScanning, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding QuickScanStatus}" Style="{StaticResource BodyTextStyle}" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="取消" Command="{Binding CancelQuickScanCommand}" Padding="12,4" />
+                    </Grid>
+                    <ProgressBar IsIndeterminate="True" Style="{StaticResource CleanProgressBarStyle}" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}"
+                    Margin="0,0,0,16"
+                    Visibility="{Binding HasQuickScanResult, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding QuickScanSummary}"
+                               FontSize="{StaticResource FontSizeHeader}"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock Text="僅加總風險等級「安全可刪」的項目；請前往各頁面檢視後再清理。"
+                               Style="{StaticResource CaptionTextStyle}"
+                               Margin="0,4,0,8" />
+                    <ItemsControl ItemsSource="{Binding QuickScanModules}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="140" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Title}" Style="{StaticResource BodyTextStyle}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding SafeText}" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="{Binding DetailText}" Style="{StaticResource CaptionTextStyle}" VerticalAlignment="Center" />
+                                    <Button Grid.Column="3"
+                                            Content="檢視 ›"
+                                            Command="{Binding DataContext.OpenModuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Padding="10,4"
+                                            FontSize="{StaticResource FontSizeCaption}"
+                                            AutomationProperties.Name="{Binding Title, StringFormat=檢視{0}}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
             </Border>
 
             <!-- 上次掃描與累計釋放摘要 -->

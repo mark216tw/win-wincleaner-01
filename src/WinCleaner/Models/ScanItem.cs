@@ -27,4 +27,8 @@ public sealed partial class ScanItem : ObservableObject
         RiskLevel.Review => "建議確認",
         _ => "謹慎保留"
     };
+
+    public string LastAccessText => LastAccessTime == default ? string.Empty : LastAccessTime.ToString("yyyy-MM-dd");
+
+    public override string ToString() => DisplayName;
 }

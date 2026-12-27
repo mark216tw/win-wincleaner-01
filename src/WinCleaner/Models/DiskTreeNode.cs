@@ -16,4 +16,6 @@ public sealed class DiskTreeNode
     public string TypeLabel => IsDirectory ? "資料夾" : "檔案";
     public string FormattedSize => ByteSizeFormatter.Format(SizeBytes);
     public string PercentageText => $"{PercentageOfParent:0.0}%";
+
+    public override string ToString() => Name;
 }

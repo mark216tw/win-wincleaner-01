@@ -18,6 +18,11 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly CustomScanViewModel _customScanViewModel;
     private readonly DiskAnalyzerViewModel _diskAnalyzerViewModel;
     private readonly OverviewViewModel _overviewViewModel;
+    private static readonly string[] QuickScanKeys = ["SystemCleaner", "BrowserCleaner", "DeveloperCleaner"];
+    private readonly ICleanupHistoryService _historyService;
+    private readonly List<string> _quickScannedKeys = [];
+    private CleanerViewModel? _quickScanCurrent;
+    private bool _quickScanCancelled;
 
     [ObservableProperty]
     private NavItem? _selectedNavItem;
@@ -47,6 +52,7 @@ public sealed partial class MainViewModel : ObservableObject
         ILogger<DiskAnalyzerViewModel> diskAnalyzerLogger)
     {
         _elevationService = elevationService;
+        _historyService = historyService;
 
         NavItems =
         [
@@ -63,7 +69,7 @@ public sealed partial class MainViewModel : ObservableObject
         ];
 
         _diskAnalyzerViewModel = new DiskAnalyzerViewModel(
-            directoryAnalyzerService, exclusionService, deletionService, settingsService, diskAnalyzerLogger);
+            directoryAnalyzerService, exclusionService, deletionService, settingsService, historyService, diskAnalyzerLogger);
         _overviewViewModel = new OverviewViewModel(
             diskInfoService,
             quarantineService,
@@ -72,7 +78,8 @@ public sealed partial class MainViewModel : ObservableObject
             overviewLogger,
             NavigateTo,
             AnalyzeDriveFromOverview,
-            QuickScanFromOverview);
+            QuickScanAllAsync,
+            CancelQuickScan);
         _quarantineViewModel = new QuarantineViewModel(quarantineService, settingsService);
         _customScanViewModel = new CustomScanViewModel(
             customScanRuleService,
@@ -165,6 +172,7 @@ public sealed partial class MainViewModel : ObservableObject
             else if (string.Equals(value.Key, "Overview", StringComparison.Ordinal))
             {
                 _overviewViewModel.RefreshHistorySummary();
+                RefreshQuickScanResult();
             }
         }
     }
@@ -184,13 +192,69 @@ public sealed partial class MainViewModel : ObservableObject
         _ = _diskAnalyzerViewModel.AnalyzePathAsync(driveRoot);
     }
 
-    private void QuickScanFromOverview()
+    private async Task QuickScanAllAsync()
     {
-        NavigateTo("SystemCleaner");
-        if (_pageCache["SystemCleaner"] is CleanerViewModel cleaner && cleaner.CanExecuteAction)
+        _quickScanCancelled = false;
+        _quickScannedKeys.Clear();
+        _overviewViewModel.ShowQuickScanResult([]);
+
+        for (var i = 0; i < QuickScanKeys.Length && !_quickScanCancelled; i++)
         {
-            cleaner.ScanCommand.Execute(null);
+            var cleaner = (CleanerViewModel)_pageCache[QuickScanKeys[i]];
+            if (!cleaner.CanExecuteAction)
+            {
+                continue;
+            }
+
+            _overviewViewModel.QuickScanStatus = $"正在掃描 {cleaner.Title}（{i + 1}/{QuickScanKeys.Length}）…";
+            _quickScanCurrent = cleaner;
+            try
+            {
+                await cleaner.ScanCommand.ExecuteAsync(null);
+            }
+            finally
+            {
+                _quickScanCurrent = null;
+            }
+
+            if (cleaner.LastScanSucceeded)
+            {
+                _quickScannedKeys.Add(QuickScanKeys[i]);
+                RefreshQuickScanResult();
+            }
         }
+
+        if (_overviewViewModel.QuickScanModules is { Count: > 0 } modules)
+        {
+            var items = _quickScannedKeys.SelectMany(k => ((CleanerViewModel)_pageCache[k]).Items).ToList();
+            _historyService.RecordScanSummary(
+                "一鍵掃描",
+                items.Count,
+                items.Count(i => i.RiskLevel == RiskLevel.Safe),
+                modules.Sum(m => m.TotalBytes));
+        }
+    }
+
+    private void CancelQuickScan()
+    {
+        _quickScanCancelled = true;
+        _quickScanCurrent?.CancelCommand.Execute(null);
+    }
+
+    // 依各模組目前清單重算，清理後回到總覽時數字才不會過期
+    private void RefreshQuickScanResult()
+    {
+        var modules = _quickScannedKeys.Select(key =>
+        {
+            var cleaner = (CleanerViewModel)_pageCache[key];
+            return new QuickScanModule(
+                key,
+                cleaner.Title,
+                cleaner.Items.Count,
+                cleaner.Items.Where(i => i.RiskLevel == RiskLevel.Safe).Sum(i => i.SizeBytes),
+                cleaner.Items.Sum(i => i.SizeBytes));
+        }).ToList();
+        _overviewViewModel.ShowQuickScanResult(modules);
     }
 
     public void ExecuteRefreshShortcut()

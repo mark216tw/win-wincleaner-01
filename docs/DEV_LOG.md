@@ -4,6 +4,23 @@
 
 ---
 
+## 2026-12-27 - v1.9.1（文件同步與 GitHub Release）
+
+### 目標
+同步文件版本至 v1.9.1，並發佈 `x64` 與 `arm64` 非 Self-Contained zip 壓縮檔至 GitHub Release。
+
+### 變更
+- `README.md`、`RELEASE_NOTES.md`、`docs/USER_GUIDE.md`：更新版本號與下載檔名至 `v1.9.1`。
+- 發佈 `WinCleaner-v1.9.1-win-x64-framework-dependent.zip` 與 `WinCleaner-v1.9.1-win-arm64-framework-dependent.zip`（非 Self-Contained，不含安裝程式）。
+
+### 問題與解法
+- 使用者需求範本包含 `app-prerelease.apk`；本專案為 Windows WPF 桌面應用（非 Android），不適用 APK 建置。
+
+### 待辦／已知限制
+- 同 v1.9.1。
+
+---
+
 ## 2026-12-27 - v1.9.1
 
 ### 目標

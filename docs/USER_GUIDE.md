@@ -1,6 +1,6 @@
 # WinCleaner 使用指南
 
-> 適用版本：v1.7.0  
+> 適用版本：v1.9.1  
 > 支援平台：Windows 11（build 22000 以上），x64 / arm64
 
 ---
@@ -12,8 +12,8 @@ WinCleaner 以**免安裝的框架相依（Non-Self-Contained）zip 壓縮檔**�
 ### 步驟
 1. 確認系統已安裝對應架構的 **.NET 10 Desktop Runtime**。
 2. 依 CPU 架構下載：
-   - x64：`WinCleaner-v1.7.0-win-x64-framework-dependent.zip`
-   - arm64：`WinCleaner-v1.7.0-win-arm64-framework-dependent.zip`
+   - x64：`WinCleaner-v1.9.1-win-x64-framework-dependent.zip`
+   - arm64：`WinCleaner-v1.9.1-win-arm64-framework-dependent.zip`
 3. 將壓縮檔完整解壓縮至固定資料夾（例如 `D:\Tools\WinCleaner\`），**不要直接在壓縮軟體內雙擊執行**。
 4. 執行 `WinCleaner.exe`。
 

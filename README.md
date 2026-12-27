@@ -4,7 +4,7 @@ Windows 11 本地智慧型磁碟清理與空間分析工具（.NET 10 / WPF）�
 
 完全離線運作、不連網、不收集也不上傳任何檔案資訊，並以 [MIT License](LICENSE) 授權。
 
-> 目前版本：**v1.7.0**
+> 目前版本：**v1.9.1**
 
 ## 功能特色
 
@@ -51,8 +51,8 @@ Windows 11 本地智慧型磁碟清理與空間分析工具（.NET 10 / WPF）�
 
 請至 GitHub Releases 下載對應架構的壓縮檔：
 
-- `WinCleaner-v1.7.0-win-x64-framework-dependent.zip`
-- `WinCleaner-v1.7.0-win-arm64-framework-dependent.zip`
+- `WinCleaner-v1.9.1-win-x64-framework-dependent.zip`
+- `WinCleaner-v1.9.1-win-arm64-framework-dependent.zip`
 
 解壓縮至任意資料夾後執行 `WinCleaner.exe` 即可。完整操作方式請參閱 [使用指南](docs/USER_GUIDE.md)。
 
@@ -66,7 +66,7 @@ Windows 11 本地智慧型磁碟清理與空間分析工具（.NET 10 / WPF）�
 | [功能規劃與架構規格書](docs/SPEC.md) | 原始 MVP 規劃草稿與需求基線 |
 | [開發紀錄](docs/DEV_LOG.md) | 各版本開發歷程、問題與解法 |
 | [變更日誌](CHANGELOG.md) | 版本異動摘要 |
-| [發行說明](RELEASE_NOTES.md) | 給使用者看的 v1.7.0 發行重點 |
+| [發行說明](RELEASE_NOTES.md) | 給使用者看的 v1.9.1 發行重點 |
 | [MIT License](LICENSE) | 專案授權條款 |
 
 ## 從原始碼建置與測試

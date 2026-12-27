@@ -50,8 +50,8 @@
 
 | 架構 | 檔案 |
 | --- | --- |
-| Windows x64 | `WinCleaner-v1.7.0-win-x64-framework-dependent.zip` |
-| Windows arm64 | `WinCleaner-v1.7.0-win-arm64-framework-dependent.zip` |
+| Windows x64 | `WinCleaner-v1.9.1-win-x64-framework-dependent.zip` |
+| Windows arm64 | `WinCleaner-v1.9.1-win-arm64-framework-dependent.zip` |
 
 解壓縮至任意資料夾後直接執行 `WinCleaner.exe` 即可。
 

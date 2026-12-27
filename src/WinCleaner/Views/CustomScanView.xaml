@@ -70,7 +70,16 @@
                               Background="Transparent"
                               RowBackground="Transparent">
                         <DataGrid.Columns>
-                            <DataGridCheckBoxColumn Header="啟用" Binding="{Binding IsEnabled, UpdateSourceTrigger=PropertyChanged}" Width="56" />
+                            <DataGridTemplateColumn Header="啟用" Width="56">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  AutomationProperties.Name="{Binding Name}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTextColumn Header="名稱" Binding="{Binding Name}" IsReadOnly="True" Width="160" />
                             <DataGridTextColumn Header="條件" Binding="{Binding FilterSummary}" IsReadOnly="True" Width="260" />
                             <DataGridTextColumn Header="路徑" Binding="{Binding FolderPath}" IsReadOnly="True" Width="*" />

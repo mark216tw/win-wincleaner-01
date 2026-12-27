@@ -33,6 +33,7 @@ public sealed partial class MainViewModel : ObservableObject
         IExclusionService exclusionService,
         IQuarantineService quarantineService,
         IDeletionService deletionService,
+        INotificationService notificationService,
         ICustomScanRuleService customScanRuleService,
         ICleanupHistoryService historyService,
         SystemCleanerScanner systemCleanerScanner,
@@ -70,7 +71,8 @@ public sealed partial class MainViewModel : ObservableObject
             historyService,
             overviewLogger,
             NavigateTo,
-            AnalyzeDriveFromOverview);
+            AnalyzeDriveFromOverview,
+            QuickScanFromOverview);
         _quarantineViewModel = new QuarantineViewModel(quarantineService, settingsService);
         _customScanViewModel = new CustomScanViewModel(
             customScanRuleService,
@@ -79,6 +81,7 @@ public sealed partial class MainViewModel : ObservableObject
             deletionService,
             settingsService,
             historyService,
+            notificationService,
             cleanerLogger);
 
         _pageCache["Overview"] = _overviewViewModel;
@@ -91,7 +94,8 @@ public sealed partial class MainViewModel : ObservableObject
             settingsService,
             cleanerLogger,
             elevationService,
-            historyService);
+            historyService,
+            notificationService);
         _pageCache["BrowserCleaner"] = new CleanerViewModel(
             Resources.NavBrowserCleaner,
             "清理 Edge / Chrome / Firefox / Brave 快取與暫存，嚴格保留書籤、密碼與 Cookie。",
@@ -100,7 +104,8 @@ public sealed partial class MainViewModel : ObservableObject
             exclusionService,
             settingsService,
             cleanerLogger,
-            historyService: historyService);
+            historyService: historyService,
+            notificationService: notificationService);
         _pageCache["DeveloperCleaner"] = new CleanerViewModel(
             "開發者快取",
             "掃描 NuGet、npm、pip、Yarn、pnpm、Cargo 等本機套件快取，並提示大型 Docker WSL 磁碟檔。",
@@ -109,7 +114,8 @@ public sealed partial class MainViewModel : ObservableObject
             exclusionService,
             settingsService,
             cleanerLogger,
-            historyService: historyService);
+            historyService: historyService,
+            notificationService: notificationService);
         _pageCache["SmartAnalyzer"] = new CleanerViewModel(
             Resources.NavSmartAnalyzer,
             "本地啟發式規則分析大檔案、重複檔案（三階段雜湊）、久未存取檔案、空資料夾與舊安裝檔。",
@@ -118,7 +124,8 @@ public sealed partial class MainViewModel : ObservableObject
             exclusionService,
             settingsService,
             cleanerLogger,
-            historyService: historyService);
+            historyService: historyService,
+            notificationService: notificationService);
         _pageCache["CustomScan"] = _customScanViewModel;
         _pageCache["DiskAnalyzer"] = _diskAnalyzerViewModel;
         _pageCache["Quarantine"] = _quarantineViewModel;
@@ -175,6 +182,15 @@ public sealed partial class MainViewModel : ObservableObject
     {
         NavigateTo("DiskAnalyzer");
         _ = _diskAnalyzerViewModel.AnalyzePathAsync(driveRoot);
+    }
+
+    private void QuickScanFromOverview()
+    {
+        NavigateTo("SystemCleaner");
+        if (_pageCache["SystemCleaner"] is CleanerViewModel cleaner && cleaner.CanExecuteAction)
+        {
+            cleaner.ScanCommand.Execute(null);
+        }
     }
 
     public void ExecuteRefreshShortcut()

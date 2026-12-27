@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -6,16 +7,33 @@ using System.Security.Cryptography;
 
 namespace Com.WinCleaner.Services.Scanners;
 
+public readonly record struct DuplicateScanProgress(
+    string Stage,
+    int ProcessedFiles,
+    int TotalFiles,
+    string? CurrentFile = null);
+
 public static class DuplicateFileDetector
 {
     private const int SampleSize = 64 * 1024;
     private const int PartialHashThreshold = SampleSize * 3;
     private const int StreamBufferSize = 128 * 1024;
+    private const int ParallelThreshold = 4;
+    private const long ProgressIntervalMs = 100;
+    private const FileAttributes RecallOnOpenAttribute = (FileAttributes)0x00040000;
+    private const FileAttributes RecallOnDataAccessAttribute = (FileAttributes)0x00400000;
+    private const FileAttributes CloudPlaceholderMask =
+        FileAttributes.Offline | RecallOnOpenAttribute | RecallOnDataAccessAttribute;
+
+    private static int MaxDegreeOfParallelism => Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
 
     public static IReadOnlyList<IReadOnlyList<FileInfo>> FindDuplicates(
         IEnumerable<FileInfo> files,
         long minSizeBytes = 1024,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<DuplicateScanProgress>? progress = null,
+        long maxFullHashBytes = 0,
+        Action<FileInfo>? onOversizedSkipped = null)
     {
         var results = new List<IReadOnlyList<FileInfo>>();
 
@@ -26,6 +44,11 @@ public static class DuplicateFileDetector
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
+                if (IsCloudPlaceholder(file))
+                {
+                    continue;
+                }
+
                 var length = file.Length;
                 if (length < minSizeBytes)
                 {
@@ -46,77 +69,177 @@ public static class DuplicateFileDetector
             }
         }
 
-        foreach (var (fileLength, sizeGroup) in sizeBuckets)
+        var candidateGroups = sizeBuckets
+            .Where(kv => kv.Value.Count >= 2)
+            .OrderByDescending(kv => kv.Key)
+            .ToList();
+
+        var totalCandidateFiles = candidateGroups.Sum(kv => kv.Value.Count);
+        var processedFiles = 0;
+        var lastReportTicks = 0L;
+
+        void ReportProgress(string stage, string? currentFile, bool force = false)
         {
-            if (sizeGroup.Count < 2)
+            if (progress is null)
             {
-                continue;
+                return;
             }
 
+            var now = Environment.TickCount64;
+            if (!force)
+            {
+                var prev = Volatile.Read(ref lastReportTicks);
+                if (now - prev < ProgressIntervalMs)
+                {
+                    return;
+                }
+
+                if (Interlocked.CompareExchange(ref lastReportTicks, now, prev) != prev)
+                {
+                    return;
+                }
+            }
+            else
+            {
+                Interlocked.Exchange(ref lastReportTicks, now);
+            }
+
+            progress(new DuplicateScanProgress(stage, Volatile.Read(ref processedFiles), totalCandidateFiles, currentFile));
+        }
+
+        ReportProgress("已整理同大小群組", null, force: true);
+
+        var parallelOptions = new ParallelOptions
+        {
+            CancellationToken = cancellationToken,
+            MaxDegreeOfParallelism = MaxDegreeOfParallelism
+        };
+
+        foreach (var (fileLength, sizeGroup) in candidateGroups)
+        {
             cancellationToken.ThrowIfCancellationRequested();
 
             // 小於 192 KB 的檔案直接進完整雜湊，避免重複讀檔兩次
             if (fileLength <= PartialHashThreshold)
             {
-                GroupByFullHash(sizeGroup, results, cancellationToken);
+                GroupByFullHash(
+                    sizeGroup,
+                    results,
+                    parallelOptions,
+                    file =>
+                    {
+                        Interlocked.Increment(ref processedFiles);
+                        ReportProgress("完整雜湊", file.Name);
+                    });
                 continue;
             }
 
-            // 階段 2：部分雜湊（前 / 中 / 後 64 KB，零字串配置 64-bit hash）
-            var partialGroups = new Dictionary<ulong, List<FileInfo>>();
-            foreach (var file in sizeGroup)
+            // 階段 2：部分雜湊（前 / 中 / 後 64 KB，零字串配置 64-bit hash，大群組有限平行）
+            var partialGroups = new ConcurrentDictionary<ulong, List<FileInfo>>();
+            void HashPartialOne(FileInfo file)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                ReportProgress("部分雜湊", file.Name);
                 var partialHash = ComputePartialHash(file);
+                Interlocked.Increment(ref processedFiles);
                 if (!partialHash.HasValue)
+                {
+                    return;
+                }
+
+                var bucket = partialGroups.GetOrAdd(partialHash.Value, _ => []);
+                lock (bucket)
+                {
+                    bucket.Add(file);
+                }
+            }
+
+            if (sizeGroup.Count >= ParallelThreshold && MaxDegreeOfParallelism > 1)
+            {
+                Parallel.ForEach(sizeGroup, parallelOptions, HashPartialOne);
+            }
+            else
+            {
+                foreach (var file in sizeGroup)
+                {
+                    HashPartialOne(file);
+                }
+            }
+
+            // 階段 3：完整 SHA-256（硬體加速 + 零字串配置 HashKey + 分塊支援即時取消 + 超過上限跳過）
+            foreach (var bucket in partialGroups.Values)
+            {
+                if (bucket.Count <= 1)
                 {
                     continue;
                 }
 
-                if (!partialGroups.TryGetValue(partialHash.Value, out var bucket))
+                if (maxFullHashBytes > 0 && fileLength > maxFullHashBytes)
                 {
-                    bucket = [];
-                    partialGroups[partialHash.Value] = bucket;
+                    if (onOversizedSkipped is not null)
+                    {
+                        foreach (var file in bucket)
+                        {
+                            onOversizedSkipped(file);
+                        }
+                    }
+
+                    continue;
                 }
 
-                bucket.Add(file);
-            }
-
-            // 階段 3：完整 SHA-256（硬體加速 + 零字串配置 HashKey）
-            foreach (var bucket in partialGroups.Values)
-            {
-                if (bucket.Count > 1)
-                {
-                    GroupByFullHash(bucket, results, cancellationToken);
-                }
+                GroupByFullHash(
+                    bucket,
+                    results,
+                    parallelOptions,
+                    file => ReportProgress("完整雜湊", file.Name));
             }
         }
 
+        ReportProgress("比對完成", null, force: true);
         return results;
+    }
+
+    private static bool IsCloudPlaceholder(FileInfo file)
+    {
+        return (file.Attributes & CloudPlaceholderMask) != 0;
     }
 
     private static void GroupByFullHash(
         List<FileInfo> candidates,
         List<IReadOnlyList<FileInfo>> results,
-        CancellationToken cancellationToken)
+        ParallelOptions parallelOptions,
+        Action<FileInfo>? onFileProcessed = null)
     {
-        var fullGroups = new Dictionary<HashKey32, List<FileInfo>>();
-        foreach (var file in candidates)
+        var cancellationToken = parallelOptions.CancellationToken;
+        var fullGroups = new ConcurrentDictionary<HashKey32, List<FileInfo>>();
+
+        void HashFullOne(FileInfo file)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var fullHash = ComputeFullHash(file);
+            onFileProcessed?.Invoke(file);
+            var fullHash = ComputeFullHash(file, cancellationToken);
             if (!fullHash.HasValue)
             {
-                continue;
+                return;
             }
 
-            if (!fullGroups.TryGetValue(fullHash.Value, out var dupes))
+            var dupes = fullGroups.GetOrAdd(fullHash.Value, _ => []);
+            lock (dupes)
             {
-                dupes = [];
-                fullGroups[fullHash.Value] = dupes;
+                dupes.Add(file);
             }
+        }
 
-            dupes.Add(file);
+        if (candidates.Count >= ParallelThreshold && parallelOptions.MaxDegreeOfParallelism > 1)
+        {
+            Parallel.ForEach(candidates, parallelOptions, HashFullOne);
+        }
+        else
+        {
+            foreach (var file in candidates)
+            {
+                HashFullOne(file);
+            }
         }
 
         foreach (var dupes in fullGroups.Values)
@@ -192,8 +315,9 @@ public static class DuplicateFileDetector
         }
     }
 
-    private static HashKey32? ComputeFullHash(FileInfo file)
+    private static HashKey32? ComputeFullHash(FileInfo file, CancellationToken cancellationToken)
     {
+        var buffer = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
         try
         {
             using var stream = new FileStream(
@@ -204,13 +328,29 @@ public static class DuplicateFileDetector
                 bufferSize: StreamBufferSize,
                 FileOptions.SequentialScan);
 
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                hasher.AppendData(buffer.AsSpan(0, read));
+            }
+
             Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
-            SHA256.HashData(stream, digest);
+            hasher.GetHashAndReset(digest);
             return HashKey32.FromSpan(digest);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch
         {
             return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

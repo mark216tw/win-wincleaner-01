@@ -28,7 +28,7 @@ public sealed class SystemCleanerScanner : IScannerService
             var skipped = 0;
             var isAdmin = _elevationService.IsRunningAsAdministrator;
 
-            // 1. 使用者 Temp
+            // 1. 使用者 Temp（0%–25%）
             var userTemp = Path.GetTempPath();
             DirectoryScanHelper.ScanFilesInDirectory(
                 userTemp,
@@ -42,10 +42,11 @@ public sealed class SystemCleanerScanner : IScannerService
                 items,
                 ref totalBytes,
                 ref skipped,
-                progress,
+                DirectoryScanHelper.CreateStageProgress(progress, 0, 25),
                 cancellationToken);
+            progress?.Report(new ScanProgress("使用者暫存檔掃描完成", items.Count, totalBytes, 25));
 
-            // 2. 系統 Temp（需要管理員權限）
+            // 2. 系統 Temp（需要管理員權限，25%–50%）
             var windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             var systemTemp = Path.Combine(windowsDir, "Temp");
             if (!isAdmin)
@@ -65,10 +66,11 @@ public sealed class SystemCleanerScanner : IScannerService
                 items,
                 ref totalBytes,
                 ref skipped,
-                progress,
+                DirectoryScanHelper.CreateStageProgress(progress, 25, 50),
                 cancellationToken);
+            progress?.Report(new ScanProgress("系統暫存檔掃描完成", items.Count, totalBytes, 50));
 
-            // 3. 資源回收筒
+            // 3. 資源回收筒（50%–55%）
             var (recycleSize, recycleCount) = RecycleBinHelper.QueryRecycleBin();
             if (recycleSize > 0 || recycleCount > 0)
             {
@@ -87,8 +89,9 @@ public sealed class SystemCleanerScanner : IScannerService
                 });
                 totalBytes += recycleSize;
             }
+            progress?.Report(new ScanProgress("資源回收筒檢查完成", items.Count, totalBytes, 55));
 
-            // 4. 縮圖快取
+            // 4. 縮圖快取（55%–65%）
             var explorerCache = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 @"Microsoft\Windows\Explorer");
@@ -104,10 +107,11 @@ public sealed class SystemCleanerScanner : IScannerService
                 items,
                 ref totalBytes,
                 ref skipped,
-                progress,
+                DirectoryScanHelper.CreateStageProgress(progress, 55, 65),
                 cancellationToken);
+            progress?.Report(new ScanProgress("縮圖快取掃描完成", items.Count, totalBytes, 65));
 
-            // 5. Windows 更新下載快取
+            // 5. Windows 更新下載快取（65%–85%）
             var wuCache = Path.Combine(windowsDir, @"SoftwareDistribution\Download");
             DirectoryScanHelper.ScanFilesInDirectory(
                 wuCache,
@@ -121,10 +125,11 @@ public sealed class SystemCleanerScanner : IScannerService
                 items,
                 ref totalBytes,
                 ref skipped,
-                progress,
+                DirectoryScanHelper.CreateStageProgress(progress, 65, 85),
                 cancellationToken);
+            progress?.Report(new ScanProgress("Windows 更新殘留掃描完成", items.Count, totalBytes, 85));
 
-            // 6. WER 錯誤報告與 Crash Dump
+            // 6. WER 錯誤報告與 Crash Dump（85%–100%）
             var werUser = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 @"Microsoft\Windows\WER");
@@ -140,7 +145,7 @@ public sealed class SystemCleanerScanner : IScannerService
                 items,
                 ref totalBytes,
                 ref skipped,
-                progress,
+                DirectoryScanHelper.CreateStageProgress(progress, 85, 92),
                 cancellationToken);
 
             var crashDumps = Path.Combine(
@@ -158,10 +163,10 @@ public sealed class SystemCleanerScanner : IScannerService
                 items,
                 ref totalBytes,
                 ref skipped,
-                progress,
+                DirectoryScanHelper.CreateStageProgress(progress, 92, 100),
                 cancellationToken);
 
-            progress?.Report(new ScanProgress("掃描完成", items.Count, totalBytes));
+            progress?.Report(new ScanProgress("掃描完成", items.Count, totalBytes, 100));
 
             return new ScanResult
             {

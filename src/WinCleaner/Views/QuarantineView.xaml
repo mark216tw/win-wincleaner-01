@@ -65,7 +65,16 @@
                           Background="Transparent"
                           RowBackground="Transparent">
                     <DataGrid.Columns>
-                        <DataGridCheckBoxColumn Header="選取" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="56" />
+                        <DataGridTemplateColumn Header="選取" Width="56">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="{Binding DisplayName}" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                         <DataGridTextColumn Header="名稱" Binding="{Binding DisplayName}" IsReadOnly="True" Width="220" />
                         <DataGridTextColumn Header="大小" Binding="{Binding FormattedSize}" SortMemberPath="SizeBytes" IsReadOnly="True" Width="96" />
                         <DataGridTextColumn Header="隔離時間" Binding="{Binding QuarantinedDateText}" IsReadOnly="True" Width="150" />

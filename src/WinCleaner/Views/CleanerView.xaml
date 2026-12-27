@@ -97,8 +97,25 @@
         <!-- 進度與狀態 -->
         <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="12" Margin="0,0,0,10">
             <StackPanel>
-                <TextBlock Text="{Binding StatusText}" Style="{StaticResource CaptionTextStyle}" TextTrimming="CharacterEllipsis" />
-                <ProgressBar IsIndeterminate="True"
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding StatusText}"
+                               Style="{StaticResource CaptionTextStyle}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding ProgressPercentText}"
+                               Style="{StaticResource CaptionTextStyle}"
+                               FontWeight="SemiBold"
+                               Margin="12,0,0,0"
+                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
+                <ProgressBar Minimum="0"
+                             Maximum="100"
+                             Value="{Binding ProgressPercent, Mode=OneWay}"
+                             IsIndeterminate="{Binding IsProgressIndeterminate}"
                              Style="{StaticResource CleanProgressBarStyle}"
                              Margin="0,8,0,0"
                              Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
@@ -160,16 +177,21 @@
                               Margin="0,8,0,0"
                               Foreground="{DynamicResource TextSecondaryBrush}"
                               Visibility="{Binding HasErrorDetails, Converter={StaticResource BoolToVisibility}}">
-                        <ItemsControl ItemsSource="{Binding ErrorDetails}" Margin="0,6,0,0">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding}"
-                                               Style="{StaticResource CaptionTextStyle}"
-                                               TextWrapping="Wrap"
-                                               Margin="0,2" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <ScrollViewer MaxHeight="200"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Margin="0,6,0,0">
+                            <ItemsControl ItemsSource="{Binding ErrorDetails}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}"
+                                                   Style="{StaticResource CaptionTextStyle}"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,2" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </Expander>
                 </StackPanel>
             </Border>
@@ -244,7 +266,16 @@
                         </Style>
                     </DataGrid.RowStyle>
                     <DataGrid.Columns>
-                        <DataGridCheckBoxColumn Header="選取" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="52" />
+                        <DataGridTemplateColumn Header="選取" Width="52">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              AutomationProperties.Name="{Binding DisplayName}" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                         <DataGridTextColumn Header="分類" Binding="{Binding GroupName}" IsReadOnly="True" Width="130" />
                         <DataGridTextColumn Header="名稱" Binding="{Binding DisplayName}" IsReadOnly="True" Width="210" />
                         <DataGridTemplateColumn Header="風險" SortMemberPath="RiskLevel" Width="88">

@@ -34,11 +34,19 @@ public sealed class BrowserCacheScanner : IScannerService
                 ("Brave", "brave", Path.Combine(localAppData, @"BraveSoftware\Brave-Browser\User Data"))
             };
 
+            var totalStages = browsers.Length + 1;
+            var stageIndex = 0;
+
             foreach (var (name, processName, userDataRoot) in browsers)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var stageStart = 100.0 * stageIndex / totalStages;
+                var stageEnd = 100.0 * (stageIndex + 1) / totalStages;
+                stageIndex++;
+
                 if (!Directory.Exists(userDataRoot))
                 {
+                    progress?.Report(new ScanProgress($"略過 {name}（未安裝）", items.Count, totalBytes, Math.Round(stageEnd, 1)));
                     continue;
                 }
 
@@ -47,8 +55,11 @@ public sealed class BrowserCacheScanner : IScannerService
                     runningBrowsers.Add(name);
                 }
 
-                foreach (var profileDir in EnumerateChromiumProfiles(userDataRoot))
+                var profiles = EnumerateChromiumProfiles(userDataRoot).ToList();
+                var profileSpan = profiles.Count > 0 ? (stageEnd - stageStart) / profiles.Count : 0;
+                for (var pIdx = 0; pIdx < profiles.Count; pIdx++)
                 {
+                    var profileDir = profiles[pIdx];
                     var cacheDirs = new[]
                     {
                         Path.Combine(profileDir, "Cache"),
@@ -57,10 +68,13 @@ public sealed class BrowserCacheScanner : IScannerService
                         Path.Combine(profileDir, @"Service Worker\CacheStorage")
                     };
 
-                    foreach (var cacheDir in cacheDirs)
+                    var cacheSpan = profileSpan / cacheDirs.Length;
+                    for (var cIdx = 0; cIdx < cacheDirs.Length; cIdx++)
                     {
+                        var cacheStart = stageStart + profileSpan * pIdx + cacheSpan * cIdx;
+                        var cacheEnd = cacheStart + cacheSpan;
                         DirectoryScanHelper.ScanFilesInDirectory(
-                            cacheDir,
+                            cacheDirs[cIdx],
                             name,
                             ScanCategory.BrowserCache,
                             RiskLevel.Safe,
@@ -71,13 +85,16 @@ public sealed class BrowserCacheScanner : IScannerService
                             items,
                             ref totalBytes,
                             ref skipped,
-                            progress,
+                            DirectoryScanHelper.CreateStageProgress(progress, cacheStart, cacheEnd),
                             cancellationToken);
                     }
                 }
+
+                progress?.Report(new ScanProgress($"{name} 掃描完成", items.Count, totalBytes, Math.Round(stageEnd, 1)));
             }
 
             // Mozilla Firefox
+            var firefoxStart = 100.0 * stageIndex / totalStages;
             var firefoxProfilesRoot = Path.Combine(localAppData, @"Mozilla\Firefox\Profiles");
             if (Directory.Exists(firefoxProfilesRoot))
             {
@@ -88,9 +105,12 @@ public sealed class BrowserCacheScanner : IScannerService
 
                 try
                 {
-                    foreach (var profileDir in Directory.EnumerateDirectories(firefoxProfilesRoot))
+                    var ffProfiles = Directory.EnumerateDirectories(firefoxProfilesRoot).ToList();
+                    var ffSpan = ffProfiles.Count > 0 ? (100.0 - firefoxStart) / ffProfiles.Count : 0;
+                    for (var fIdx = 0; fIdx < ffProfiles.Count; fIdx++)
                     {
-                        var cache2 = Path.Combine(profileDir, "cache2");
+                        var cache2 = Path.Combine(ffProfiles[fIdx], "cache2");
+                        var start = firefoxStart + ffSpan * fIdx;
                         DirectoryScanHelper.ScanFilesInDirectory(
                             cache2,
                             "Mozilla Firefox",
@@ -103,7 +123,7 @@ public sealed class BrowserCacheScanner : IScannerService
                             items,
                             ref totalBytes,
                             ref skipped,
-                            progress,
+                            DirectoryScanHelper.CreateStageProgress(progress, start, start + ffSpan),
                             cancellationToken);
                     }
                 }
@@ -120,7 +140,7 @@ public sealed class BrowserCacheScanner : IScannerService
                     "清理時會自動跳過鎖定中的檔案（不會強制關閉瀏覽器），您也可以關閉後重試。");
             }
 
-            progress?.Report(new ScanProgress("瀏覽器快取掃描完成", items.Count, totalBytes));
+            progress?.Report(new ScanProgress("瀏覽器快取掃描完成", items.Count, totalBytes, 100));
 
             return new ScanResult
             {

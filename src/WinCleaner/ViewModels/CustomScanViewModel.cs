@@ -45,6 +45,7 @@ public sealed partial class CustomScanViewModel : ObservableObject
         IDeletionService deletionService,
         ISettingsService settingsService,
         ICleanupHistoryService historyService,
+        INotificationService notificationService,
         ILogger<CleanerViewModel> cleanerLogger)
     {
         _ruleService = ruleService;
@@ -58,6 +59,7 @@ public sealed partial class CustomScanViewModel : ObservableObject
             settingsService,
             cleanerLogger,
             historyService: historyService,
+            notificationService: notificationService,
             isEmbedded: true);
     }
 

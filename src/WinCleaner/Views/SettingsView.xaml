@@ -144,7 +144,7 @@
                                  Padding="8,6" />
                     </Grid>
 
-                    <StackPanel>
+                    <StackPanel Margin="0,0,0,12">
                         <CheckBox IsChecked="{Binding StartAsAdministrator}"
                                   Content="{x:Static res:Resources.SettingsStartAsAdmin}"
                                   FontSize="{StaticResource FontSizeBody}"
@@ -152,6 +152,19 @@
                                   VerticalContentAlignment="Center"
                                   AutomationProperties.Name="{x:Static res:Resources.SettingsStartAsAdmin}" />
                         <TextBlock Text="{x:Static res:Resources.SettingsStartAsAdminHint}"
+                                   Style="{StaticResource CaptionTextStyle}"
+                                   TextWrapping="Wrap"
+                                   Margin="24,4,0,0" />
+                    </StackPanel>
+
+                    <StackPanel>
+                        <CheckBox IsChecked="{Binding EnableWindowsNotifications}"
+                                  Content="清理完成時顯示 Windows 通知"
+                                  FontSize="{StaticResource FontSizeBody}"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"
+                                  VerticalContentAlignment="Center"
+                                  AutomationProperties.Name="清理完成時顯示 Windows 通知" />
+                        <TextBlock Text="處理結束後於 Windows 通知中心顯示成功、略過、失敗項數與釋放空間摘要。"
                                    Style="{StaticResource CaptionTextStyle}"
                                    TextWrapping="Wrap"
                                    Margin="24,4,0,0" />

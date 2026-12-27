@@ -9,6 +9,43 @@ public static class DirectoryScanHelper
 {
     private const long ProgressIntervalMs = 100;
 
+    public static IProgress<ScanProgress>? CreateStageProgress(
+        IProgress<ScanProgress>? inner,
+        double startPercent,
+        double endPercent)
+    {
+        if (inner is null)
+        {
+            return null;
+        }
+
+        return new StageProgressReporter(inner, startPercent, endPercent);
+    }
+
+    private sealed class StageProgressReporter : IProgress<ScanProgress>
+    {
+        private readonly IProgress<ScanProgress> _inner;
+        private readonly double _startPercent;
+        private readonly double _endPercent;
+        private int _updates;
+
+        public StageProgressReporter(IProgress<ScanProgress> inner, double startPercent, double endPercent)
+        {
+            _inner = inner;
+            _startPercent = startPercent;
+            _endPercent = endPercent;
+        }
+
+        public void Report(ScanProgress value)
+        {
+            _updates++;
+            // 在單一階段內平滑推進百分比，接近但不超過階段上限
+            var fraction = _updates / (_updates + 8.0);
+            var percent = _startPercent + (_endPercent - _startPercent) * fraction;
+            _inner.Report(value with { Percent = Math.Round(percent, 1) });
+        }
+    }
+
     private static readonly EnumerationOptions ScanOptions = new()
     {
         IgnoreInaccessible = true,

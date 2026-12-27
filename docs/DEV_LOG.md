@@ -4,6 +4,138 @@
 
 ---
 
+## 2026-12-27 - v1.7.7
+
+### 目標
+為重複檔案雜湊比對加上有限平行度，並對超過 2 GB 的疑似重複大檔略過完整 SHA-256 計算與提示警告。
+
+### 變更
+- `Services/Scanners/DuplicateFileDetector.cs`：當同大小群組或候選桶檔案數 >= 4 時使用 `Parallel.ForEach`（`MaxDegreeOfParallelism = Clamp(ProcessorCount / 2, 1, 4)`）加速部分雜湊與完整雜湊；進度節流改用 `Volatile.Read` / `Interlocked.CompareExchange` 確保執行緒安全；新增選用參數 `maxFullHashBytes` 與 `onOversizedSkipped`，超過上限的大檔於通過部分雜湊後略過完整 SHA-256。
+- `Services/Scanners/SmartAnalyzerScanner.cs`：傳入 `2 GB` 上限並將略過數量顯示於 `ScanResult.Warnings`。
+- `tests/WinCleaner.Tests/DuplicateFileDetectorTests.cs`：新增 `maxFullHashBytes` 略過與回報測試。
+- `Directory.Build.props`：版本遞增至 `1.7.7`。
+
+### 問題與解法
+- 無。
+
+### 待辦／已知限制
+- 若使用者需要對超過 2 GB 的檔案強制做完整 SHA-256，可於設定頁補上開關。
+
+---
+
+## 2026-12-27 - v1.7.6
+
+### 目標
+修正智慧分析停在「正在比對重複檔案雜湊…」時完全沒有進度回饋，並避免讀取雲端佔位檔造成卡住。
+
+### 變更
+- `Services/Scanners/DuplicateFileDetector.cs`：新增 `DuplicateScanProgress` 與選用 `progress` 回呼（節流 100ms），即時回報階段（部分雜湊／完整雜湊）、進度計數與目前檔名；略過 `Offline` / `RecallOnOpen` / `RecallOnDataAccess` 雲端佔位檔避免觸發下載；完整 SHA-256 改用 `IncrementalHash` 分塊讀取並於每 128 KB 檢查取消權杖。
+- `Services/Scanners/SmartAnalyzerScanner.cs`：將重複檔案比對進度對應至 `80%–99%` 並顯示階段與目前檔名。
+- `tests/WinCleaner.Tests/DuplicateFileDetectorTests.cs`：驗證 `progress` 回呼事件與計數。
+- `Directory.Build.props`：版本遞增至 `1.7.6`。
+
+### 問題與解法
+- 原本 `SmartAnalyzerScanner` 在呼叫 `DuplicateFileDetector.FindDuplicates` 前只固定回報一次 `85%`，比對期間 UI 狀態與進度條完全不動；補齊進度回呼與分塊取消檢查後可即時看到進度並立即取消。
+
+### 待辦／已知限制
+- 若使用者資料夾內有大量同大小大檔，目前仍為單執行緒循序計算雜湊。
+
+---
+
+## 2026-12-27 - v1.7.5
+
+### 目標
+修正清理完成後「查看略過／失敗明細」清單項目過多時沒有捲軸、無法往下捲動的問題。
+
+### 變更
+- `Views/CleanerView.xaml`：將 `Expander` 內的 `ItemsControl` 外層包上 `ScrollViewer`（`MaxHeight="200"`、`VerticalScrollBarVisibility="Auto"`、`HorizontalScrollBarVisibility="Disabled"`）。
+- `Directory.Build.props`：版本遞增至 `1.7.5`。
+
+### 問題與解法
+- 無。
+
+### 待辦／已知限制
+- 無。
+
+---
+
+## 2026-12-27 - v1.7.4
+
+### 目標
+修正進度條在不定進度／批次移至資源回收筒時靜止不動的問題，並補齊清理略過項目的原因明細與日誌。
+
+### 變更
+- `Styles/BaseStyles.xaml`：於 `CleanProgressBarStyle` 補上以 `OpacityMask` + `TranslateTransform` 驅動的 `Indeterminate` 跑馬燈動畫，修正 `IsIndeterminate="True"` 時橫條靜止的問題（同步修正總覽頁與磁碟分析頁）。
+- `Models/CleanProgress.cs`、`ViewModels/CleanerViewModel.cs`：新增選用欄位 `IsIndeterminate`，讓批次移至資源回收筒期間能顯示流動進度條。
+- `Services/Deletion/DeletionService.cs`：所有略過分支（白名單、已不存在、移至隔離區失敗、永久刪除受阻、移至資源回收筒失敗）皆將原因寫入 `ErrorDetails`（上限 200 筆並提示省略數量），並為資源回收筒略過項目補上 Warning 日誌。
+- `Directory.Build.props`：版本遞增至 `1.7.4`。
+
+### 問題與解法
+- 無。
+
+### 待辦／已知限制
+- 無。
+
+---
+
+## 2026-12-27 - v1.7.3
+
+### 目標
+掃描與清理時顯示進度百分比、清理完成後發送 Windows 原生通知，並修正完成後畫面上方重複出現兩則相同「清理完成」訊息的問題。
+
+### 變更
+- `Models/ScanProgress.cs`、`Models/CleanProgress.cs`：擴充掃描進度 `Percent` 欄位並新增清理進度模型。
+- `Services/Scanners/DirectoryScanHelper.cs` 與各掃描器（系統、瀏覽器、開發者快取、智慧分析、自訂掃描）：加入分階段百分比推進回報。
+- `Services/Interfaces/IDeletionService.cs`、`Services/Deletion/DeletionService.cs`、`Services/Interfaces/IQuarantineService.cs`、`Services/Deletion/QuarantineService.cs`：改用 `IProgress<CleanProgress>` 回報處理項數與百分比。
+- `Services/Interfaces/INotificationService.cs`、`Services/NotificationService.cs`、`App.xaml.cs`：新增免額外套件的 Windows Toast 通知服務（註冊 HKCU `AppUserModelId`），於清理完成後發送摘要通知。
+- `ViewModels/CleanerViewModel.cs`、`Views/CleanerView.xaml`、`ViewModels/MainViewModel.cs`、`ViewModels/CustomScanViewModel.cs`：顯示百分比進度條與文字；完成時 `StatusText` 改顯示剩餘項數，不再與 `ResultBanner` 重複顯示相同的「清理完成」訊息。
+- `Models/AppSettings.cs`、`ViewModels/SettingsViewModel.cs`、`Views/SettingsView.xaml`：新增 `EnableWindowsNotifications` 開關（預設開啟）。
+- `Directory.Build.props`：版本遞增至 `1.7.3`。
+
+### 問題與解法
+- 無。
+
+### 待辦／已知限制
+- 尚未於實體 Windows 11 桌面確認未封裝模式 Toast 通知顯示與圖示效果。
+
+---
+
+## 2026-12-27 - v1.7.2
+
+### 目標
+將其餘頁面的 `DataGridCheckBoxColumn` 統一改為可單擊勾選的 `DataGridTemplateColumn`，並將一般權限提權提示改為支援主題配色與「本次啟動不再提示」的自訂對話框。
+
+### 變更
+- `Views/CustomScanView.xaml`、`Views/QuarantineView.xaml`：將 `DataGridCheckBoxColumn` 改為 `DataGridTemplateColumn` + `CheckBox`，統一為單擊即可切換勾選狀態。
+- `Views/ElevationPromptDialog.xaml`、`Views/ElevationPromptDialog.xaml.cs`：新增套用 `DynamicResource` 主題配色的提權提示對話框，包含受限項目清單、「本次啟動不再提示」勾選框與操作按鈕。
+- `ViewModels/CleanerViewModel.cs`：以 `ElevationPromptDialog` 取代原生 `MessageBox`，並新增 `_suppressElevationPrompt` 記住本次啟動內的免提醒選擇。
+
+### 問題與解法
+- 無。
+
+### 待辦／已知限制
+- 無。
+
+---
+
+## 2026-12-27 - v1.7.1
+
+### 目標
+優化快速掃描流程、一般權限提權提示，以及修正掃描結果無法單擊勾選的問題。
+
+### 變更
+- `ViewModels/OverviewViewModel.cs`、`ViewModels/MainViewModel.cs`：點擊「快速掃描」導覽至「系統清理」後立即觸發 `ScanCommand`。
+- `ViewModels/CleanerViewModel.cs`：開始掃描前，若具備 `IElevationService` 且目前為一般權限（目前為系統清理頁），彈出提示說明受限項目（`Windows\Temp`、`SoftwareDistribution\Download` 等）並詢問是否以系統管理員身分重啟；取消或選「否」則繼續以一般權限掃描。
+- `Views/CleanerView.xaml`：將 `DataGridCheckBoxColumn` 改為 `DataGridTemplateColumn` + `CheckBox`，修正必須先點列進入編輯模式才能勾選的 WPF `DataGrid` 行為，改為單擊即可勾選。
+
+### 問題與解法
+- `dotnet build --no-restore` 預設並行建置在沙箱回傳失敗且無錯誤訊息 → 改用 `dotnet build --no-restore -m:1` 通過，0 警告 0 錯誤。
+
+### 待辦／已知限制
+- `Views/CustomScanView.xaml` 與 `Views/QuarantineView.xaml` 仍使用 `DataGridCheckBoxColumn`，尚未比照改為 `DataGridTemplateColumn`。
+
+---
+
 ## 2026-12-26 - v1.7.0（文件、授權與 GitHub 發佈）
 
 ### 目標

@@ -84,7 +84,8 @@ public sealed class QuarantineService : IQuarantineService
 
     public async Task<IReadOnlyDictionary<string, QuarantineEntry>> MoveBatchToQuarantineAsync(
         IReadOnlyCollection<(string Path, bool IsDirectory, long SizeBytes)> items,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<(int Done, int Total, string CurrentPath)>? progress = null)
     {
         var moved = new Dictionary<string, QuarantineEntry>(StringComparer.OrdinalIgnoreCase);
         if (items.Count == 0)
@@ -97,10 +98,23 @@ public sealed class QuarantineService : IQuarantineService
         {
             var indicesByDrive = new Dictionary<string, List<QuarantineEntry>>(StringComparer.OrdinalIgnoreCase);
             var dirtyDrives = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var done = 0;
+            var total = items.Count;
+            var lastReportTicks = Environment.TickCount64;
 
             foreach (var (path, isDirectory, sizeBytes) in items)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                done++;
+                if (progress is not null)
+                {
+                    var now = Environment.TickCount64;
+                    if (now - lastReportTicks >= 100 || done == total)
+                    {
+                        lastReportTicks = now;
+                        progress.Report((done, total, path));
+                    }
+                }
                 if (string.IsNullOrWhiteSpace(path))
                 {
                     continue;

@@ -54,6 +54,7 @@ public partial class App : Application
                     services.AddSingleton<IExclusionService, ExclusionService>();
                     services.AddSingleton<IQuarantineService, QuarantineService>();
                     services.AddSingleton<IDeletionService, DeletionService>();
+                    services.AddSingleton<INotificationService, NotificationService>();
                     services.AddSingleton<ICustomScanRuleService, CustomScanRuleService>();
                     services.AddSingleton<ICleanupHistoryService, CleanupHistoryService>();
                     services.AddSingleton<IDirectoryAnalyzerService, DirectoryAnalyzerService>();

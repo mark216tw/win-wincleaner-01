@@ -50,22 +50,30 @@ public sealed class DeveloperCacheScanner : IScannerService
             };
 
             long runningBytes = 0;
-            foreach (var (targetPath, group, risk, reason) in targets)
+            var totalStages = targets.Length + 1;
+            for (var i = 0; i < targets.Length; i++)
             {
+                var (targetPath, group, risk, reason) = targets[i];
+                var stageStart = 100.0 * i / totalStages;
+                var stageEnd = 100.0 * (i + 1) / totalStages;
+
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!Directory.Exists(targetPath) ||
                     _exclusionService.IsExcludedNormalized(targetPath.AsSpan()))
                 {
+                    progress?.Report(new ScanProgress($"略過 {group}", items.Count, runningBytes, Math.Round(stageEnd, 1)));
                     continue;
                 }
 
                 var (sizeBytes, fileCount, lastAccess) = MeasureDirectory(
                     targetPath,
-                    progress,
+                    DirectoryScanHelper.CreateStageProgress(progress, stageStart, stageEnd),
                     ref skippedCount,
                     ref runningBytes,
                     items.Count,
                     cancellationToken);
+
+                progress?.Report(new ScanProgress($"{group} 掃描完成", items.Count, runningBytes, Math.Round(stageEnd, 1)));
 
                 if (sizeBytes <= 0 || fileCount == 0)
                 {
@@ -89,12 +97,13 @@ public sealed class DeveloperCacheScanner : IScannerService
             }
 
             // pnpm store 為 content-addressable hardlink 結構，直接刪檔會打壞現有 node_modules，只提示指令不納入刪除清單
+            var pnpmStart = 100.0 * targets.Length / totalStages;
             var pnpmStore = Path.Combine(localAppData, "pnpm", "store");
             if (Directory.Exists(pnpmStore))
             {
                 var (pnpmBytes, pnpmFiles, _) = MeasureDirectory(
                     pnpmStore,
-                    progress,
+                    DirectoryScanHelper.CreateStageProgress(progress, pnpmStart, 98),
                     ref skippedCount,
                     ref runningBytes,
                     items.Count,
@@ -127,6 +136,8 @@ public sealed class DeveloperCacheScanner : IScannerService
                     // 忽略檔案讀取失敗
                 }
             }
+
+            progress?.Report(new ScanProgress("開發者快取掃描完成", items.Count, runningBytes, 100));
 
             return new ScanResult
             {

@@ -8,6 +8,7 @@ namespace Com.WinCleaner.Services.Deletion;
 public sealed class DeletionService : IDeletionService
 {
     private const long ProgressIntervalMs = 100;
+    private const int MaxDetailEntries = 200;
 
     private readonly IQuarantineService _quarantineService;
     private readonly IExclusionService _exclusionService;
@@ -26,7 +27,7 @@ public sealed class DeletionService : IDeletionService
     public Task<DeleteResult> DeleteAsync(
         IReadOnlyCollection<ScanItem> items,
         DeleteStrategy strategy,
-        IProgress<string>? progress = null,
+        IProgress<CleanProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
         return Task.Run(async () =>
@@ -36,14 +37,20 @@ public sealed class DeletionService : IDeletionService
             var failed = 0;
             long freedBytes = 0;
             var errors = new List<string>();
+            var omittedDetails = 0;
             var deletedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var eligibleItems = new List<ScanItem>(items.Count);
             var lastReportTicks = Environment.TickCount64;
+            var totalCount = Math.Max(1, items.Count);
+            var preChecked = 0;
+            var completedCount = 0;
 
             foreach (var item in items)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                ReportProgressThrottled(progress, item.FullPath, ref lastReportTicks);
+                preChecked++;
+                var prePercent = Math.Round(100.0 * (completedCount + (preChecked - completedCount) * 0.25) / totalCount, 1);
+                ReportProgressThrottled(progress, item.FullPath, completedCount, items.Count, prePercent, ref lastReportTicks);
 
                 if (item.Category == ScanCategory.RecycleBin)
                 {
@@ -59,12 +66,15 @@ public sealed class DeletionService : IDeletionService
                         errors.Add("清空資源回收筒失敗");
                     }
 
+                    completedCount++;
                     continue;
                 }
 
                 if (_exclusionService.IsExcluded(item.FullPath))
                 {
                     skipped++;
+                    AddDetail(errors, ref omittedDetails, $"略過（白名單）：{item.FullPath}");
+                    completedCount++;
                     continue;
                 }
 
@@ -74,6 +84,8 @@ public sealed class DeletionService : IDeletionService
                 if (!exists)
                 {
                     skipped++;
+                    AddDetail(errors, ref omittedDetails, $"略過（項目已不存在）：{item.FullPath}");
+                    completedCount++;
                     continue;
                 }
 
@@ -86,13 +98,28 @@ public sealed class DeletionService : IDeletionService
                 {
                     case DeleteStrategy.Quarantine:
                     {
-                        progress?.Report($"正在批次移至隔離區（{eligibleItems.Count} 項）…");
+                        var baseCompleted = completedCount;
+                        var basePercent = Math.Round(100.0 * (baseCompleted + eligibleItems.Count * 0.25) / totalCount, 1);
+                        progress?.Report(new CleanProgress(
+                            $"正在批次移至隔離區（{eligibleItems.Count} 項）…",
+                            baseCompleted,
+                            items.Count,
+                            basePercent));
+
+                        var quarantineProgress = new Progress<(int Done, int Total, string CurrentPath)>(p =>
+                        {
+                            var doneNow = baseCompleted + p.Done;
+                            var pct = Math.Round(25.0 + 75.0 * doneNow / totalCount, 1);
+                            progress?.Report(new CleanProgress(p.CurrentPath, doneNow, items.Count, Math.Clamp(pct, 0, 100)));
+                        });
+
                         var batchPayload = eligibleItems
                             .Select(i => (i.FullPath, i.IsDirectory, i.SizeBytes))
                             .ToList();
                         var moved = await _quarantineService.MoveBatchToQuarantineAsync(
                             batchPayload,
-                            cancellationToken).ConfigureAwait(false);
+                            cancellationToken,
+                            quarantineProgress).ConfigureAwait(false);
 
                         foreach (var item in eligibleItems)
                         {
@@ -105,9 +132,11 @@ public sealed class DeletionService : IDeletionService
                             else
                             {
                                 skipped++;
+                                AddDetail(errors, ref omittedDetails, $"略過（移至隔離區失敗，可能使用中、權限不足或跨磁碟區）：{item.FullPath}");
                             }
                         }
 
+                        completedCount = baseCompleted + eligibleItems.Count;
                         break;
                     }
 
@@ -116,7 +145,6 @@ public sealed class DeletionService : IDeletionService
                         foreach (var item in eligibleItems)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            ReportProgressThrottled(progress, item.FullPath, ref lastReportTicks);
                             try
                             {
                                 if (DeletePermanent(item))
@@ -128,11 +156,13 @@ public sealed class DeletionService : IDeletionService
                                 else
                                 {
                                     skipped++;
+                                    AddDetail(errors, ref omittedDetails, $"略過（無法永久刪除）：{item.FullPath}");
                                 }
                             }
                             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                             {
                                 skipped++;
+                                AddDetail(errors, ref omittedDetails, $"略過（使用中或權限不足）：{item.FullPath}");
                                 _logger.LogWarning(ex, "略過無法刪除的項目（可能使用中或權限不足）：{Path}", item.FullPath);
                             }
                             catch (Exception ex)
@@ -141,6 +171,10 @@ public sealed class DeletionService : IDeletionService
                                 errors.Add($"{item.DisplayName}: {ex.Message}");
                                 _logger.LogError(ex, "刪除項目失敗：{Path}", item.FullPath);
                             }
+
+                            completedCount++;
+                            var pct = Math.Round(100.0 * completedCount / totalCount, 1);
+                            ReportProgressThrottled(progress, item.FullPath, completedCount, items.Count, pct, ref lastReportTicks);
                         }
 
                         break;
@@ -148,7 +182,13 @@ public sealed class DeletionService : IDeletionService
 
                     default:
                     {
-                        progress?.Report($"正在批次移至資源回收筒（{eligibleItems.Count} 項）…");
+                        var startPct = Math.Round(100.0 * (completedCount + eligibleItems.Count * 0.25) / totalCount, 1);
+                        progress?.Report(new CleanProgress(
+                            $"正在批次移至資源回收筒（{eligibleItems.Count} 項）…",
+                            completedCount,
+                            items.Count,
+                            Math.Clamp(startPct, 0, 99),
+                            IsIndeterminate: true));
                         var paths = eligibleItems.Select(i => i.FullPath).ToList();
                         var recycled = RecycleBinHelper.MoveBatchToRecycleBin(paths);
 
@@ -163,13 +203,23 @@ public sealed class DeletionService : IDeletionService
                             else
                             {
                                 skipped++;
+                                AddDetail(errors, ref omittedDetails, $"略過（無法移至資源回收筒，可能使用中、權限不足或路徑不支援）：{item.FullPath}");
+                                _logger.LogWarning("略過無法移至資源回收筒的項目：{Path}", item.FullPath);
                             }
                         }
 
+                        completedCount += eligibleItems.Count;
                         break;
                     }
                 }
             }
+
+            if (omittedDetails > 0)
+            {
+                errors.Add($"…其餘 {omittedDetails} 筆已略過顯示，完整紀錄請查看應用程式日誌。");
+            }
+
+            progress?.Report(new CleanProgress("清理完成", completedCount, items.Count, 100));
 
             return new DeleteResult
             {
@@ -183,7 +233,13 @@ public sealed class DeletionService : IDeletionService
         }, cancellationToken);
     }
 
-    private static void ReportProgressThrottled(IProgress<string>? progress, string message, ref long lastReportTicks)
+    private static void ReportProgressThrottled(
+        IProgress<CleanProgress>? progress,
+        string message,
+        int processedCount,
+        int totalCount,
+        double percent,
+        ref long lastReportTicks)
     {
         if (progress is null)
         {
@@ -194,7 +250,19 @@ public sealed class DeletionService : IDeletionService
         if (now - lastReportTicks >= ProgressIntervalMs)
         {
             lastReportTicks = now;
-            progress.Report(message);
+            progress.Report(new CleanProgress(message, processedCount, totalCount, Math.Clamp(percent, 0, 100)));
+        }
+    }
+
+    private static void AddDetail(List<string> details, ref int omittedCount, string message)
+    {
+        if (details.Count < MaxDetailEntries)
+        {
+            details.Add(message);
+        }
+        else
+        {
+            omittedCount++;
         }
     }
 

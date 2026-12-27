@@ -17,6 +17,7 @@ public sealed partial class OverviewViewModel : ObservableObject
     private readonly ILogger<OverviewViewModel> _logger;
     private readonly Action<string> _navigate;
     private readonly Action<string> _analyzeDrive;
+    private readonly Action _startQuickScan;
 
     [ObservableProperty]
     private bool _isLoading;
@@ -46,7 +47,8 @@ public sealed partial class OverviewViewModel : ObservableObject
         ICleanupHistoryService historyService,
         ILogger<OverviewViewModel> logger,
         Action<string> navigate,
-        Action<string> analyzeDrive)
+        Action<string> analyzeDrive,
+        Action startQuickScan)
     {
         _diskInfoService = diskInfoService;
         _quarantineService = quarantineService;
@@ -55,6 +57,7 @@ public sealed partial class OverviewViewModel : ObservableObject
         _logger = logger;
         _navigate = navigate;
         _analyzeDrive = analyzeDrive;
+        _startQuickScan = startQuickScan;
 
         _historyService.HistoryChanged += (_, _) => RefreshHistorySummary();
         RefreshHistorySummary();
@@ -114,7 +117,7 @@ public sealed partial class OverviewViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void StartQuickScan() => _navigate("SystemCleaner");
+    private void StartQuickScan() => _startQuickScan();
 
     [RelayCommand]
     private void OpenQuarantine() => _navigate("Quarantine");

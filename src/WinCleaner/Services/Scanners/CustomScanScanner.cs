@@ -33,12 +33,17 @@ public sealed class CustomScanScanner : IScannerService
                 return new ScanResult { Warnings = warnings };
             }
 
-            foreach (var rule in enabledRules)
+            for (var rIdx = 0; rIdx < enabledRules.Count; rIdx++)
             {
+                var rule = enabledRules[rIdx];
+                var ruleStart = 100.0 * rIdx / enabledRules.Count;
+                var ruleEnd = 100.0 * (rIdx + 1) / enabledRules.Count;
+                var ruleProgress = DirectoryScanHelper.CreateStageProgress(progress, ruleStart, ruleEnd);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!Directory.Exists(rule.FolderPath))
                 {
                     warnings.Add($"找不到資料夾：{rule.FolderPath}（規則：{rule.Name}）");
+                    progress?.Report(new ScanProgress($"略過規則：{rule.Name}", items.Count, totalBytes, Math.Round(ruleEnd, 1)));
                     continue;
                 }
 
@@ -126,7 +131,7 @@ public sealed class CustomScanScanner : IScannerService
                                 totalBytes += info.Length;
                                 if (items.Count % 40 == 0)
                                 {
-                                    progress?.Report(new ScanProgress(dir, items.Count, totalBytes));
+                                    ruleProgress?.Report(new ScanProgress(dir, items.Count, totalBytes));
                                 }
                             }
                             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -142,7 +147,7 @@ public sealed class CustomScanScanner : IScannerService
                 }
             }
 
-            progress?.Report(new ScanProgress("自訂掃描完成", items.Count, totalBytes));
+            progress?.Report(new ScanProgress("自訂掃描完成", items.Count, totalBytes, 100));
             return new ScanResult
             {
                 Items = items.OrderByDescending(i => i.SizeBytes).ToList(),

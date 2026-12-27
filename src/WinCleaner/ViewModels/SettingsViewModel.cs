@@ -32,6 +32,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private int _staleFileDays;
 
+    [ObservableProperty]
+    private bool _enableWindowsNotifications;
+
     public SettingsViewModel(ISettingsService settingsService, IThemeService themeService)
     {
         _settingsService = settingsService;
@@ -73,6 +76,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _quarantineReminderDays = s.QuarantineReminderDays;
         _largeFileThresholdMb = s.LargeFileThresholdMb;
         _staleFileDays = s.StaleFileDays;
+        _enableWindowsNotifications = s.EnableWindowsNotifications;
         _isInitializing = false;
     }
 
@@ -156,6 +160,17 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
 
         _settingsService.Current.StaleFileDays = Math.Clamp(value, 7, 3650);
+        _ = _settingsService.SaveAsync();
+    }
+
+    partial void OnEnableWindowsNotificationsChanged(bool value)
+    {
+        if (_isInitializing)
+        {
+            return;
+        }
+
+        _settingsService.Current.EnableWindowsNotifications = value;
         _ = _settingsService.SaveAsync();
     }
 }

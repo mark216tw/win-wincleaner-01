@@ -9,6 +9,7 @@ using Com.WinCleaner.Helpers;
 using Com.WinCleaner.Models;
 using Com.WinCleaner.Services.Interfaces;
 using Com.WinCleaner.Strings;
+using Com.WinCleaner.Views;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -23,10 +24,12 @@ public sealed partial class CleanerViewModel : ObservableObject
     private readonly ISettingsService _settingsService;
     private readonly IElevationService? _elevationService;
     private readonly ICleanupHistoryService? _historyService;
+    private readonly INotificationService? _notificationService;
     private readonly ILogger<CleanerViewModel> _logger;
     private CancellationTokenSource? _cts;
     private CancellationTokenSource? _searchDebounceCts;
     private bool _suppressSelectionSummary;
+    private bool _suppressElevationPrompt;
     private int _selectedCount;
     private long _selectedBytes;
     private int _visibleItemCount;
@@ -46,6 +49,13 @@ public sealed partial class CleanerViewModel : ObservableObject
 
     [ObservableProperty]
     private string _statusText = "尚未掃描";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProgressPercentText))]
+    private double _progressPercent;
+
+    [ObservableProperty]
+    private bool _isProgressIndeterminate;
 
     [ObservableProperty]
     private string? _warningBanner;
@@ -81,6 +91,7 @@ public sealed partial class CleanerViewModel : ObservableObject
         ILogger<CleanerViewModel> logger,
         IElevationService? elevationService = null,
         ICleanupHistoryService? historyService = null,
+        INotificationService? notificationService = null,
         bool isEmbedded = false)
     {
         Title = title;
@@ -91,6 +102,7 @@ public sealed partial class CleanerViewModel : ObservableObject
         _settingsService = settingsService;
         _elevationService = elevationService;
         _historyService = historyService;
+        _notificationService = notificationService;
         _logger = logger;
         IsEmbedded = isEmbedded;
         _selectedStrategy = _settingsService.Current.DefaultDeleteStrategy;
@@ -123,6 +135,7 @@ public sealed partial class CleanerViewModel : ObservableObject
 
     public bool IsBusy => IsScanning || IsCleaning;
     public bool CanExecuteAction => !IsBusy;
+    public string ProgressPercentText => $"{Math.Clamp((int)Math.Round(ProgressPercent), 0, 100)}%";
     public bool HasErrorDetails => ErrorDetails.Count > 0;
     public bool ShowEmptyState => !IsBusy && (!HasResults || (VisibleItemCount == 0 && HasResults));
 
@@ -335,6 +348,28 @@ public sealed partial class CleanerViewModel : ObservableObject
             return;
         }
 
+        if (_elevationService is not null &&
+            !_elevationService.IsRunningAsAdministrator &&
+            !_suppressElevationPrompt)
+        {
+            var dialog = new ElevationPromptDialog
+            {
+                Owner = Application.Current?.MainWindow
+            };
+            dialog.ShowDialog();
+
+            if (dialog.DontAskAgain)
+            {
+                _suppressElevationPrompt = true;
+            }
+
+            if (dialog.ShouldElevate && _elevationService.TryRestartAsAdministrator())
+            {
+                Application.Current?.Shutdown();
+                return;
+            }
+        }
+
         _cts = new CancellationTokenSource();
         IsScanning = true;
         WarningBanner = null;
@@ -346,12 +381,26 @@ public sealed partial class CleanerViewModel : ObservableObject
         Items = [];
         HasResults = false;
         RecalculateSelection();
+        ProgressPercent = 0;
+        IsProgressIndeterminate = false;
         StatusText = "準備掃描…";
 
         try
         {
             var progress = new Progress<ScanProgress>(p =>
-                StatusText = $"正在掃描：{p.CurrentPath}（已找到 {p.ItemsFound} 項，{ByteSizeFormatter.Format(p.BytesFound)}）");
+            {
+                if (p.Percent.HasValue)
+                {
+                    IsProgressIndeterminate = false;
+                    ProgressPercent = Math.Clamp(p.Percent.Value, 0, 100);
+                    StatusText = $"正在掃描（{ProgressPercentText}）：{p.CurrentPath}（已找到 {p.ItemsFound} 項，{ByteSizeFormatter.Format(p.BytesFound)}）";
+                }
+                else
+                {
+                    IsProgressIndeterminate = true;
+                    StatusText = $"正在掃描：{p.CurrentPath}（已找到 {p.ItemsFound} 項，{ByteSizeFormatter.Format(p.BytesFound)}）";
+                }
+            });
 
             var result = await _scannerService.ScanAsync(progress, _cts.Token);
             foreach (var item in result.Items)
@@ -389,6 +438,8 @@ public sealed partial class CleanerViewModel : ObservableObject
         finally
         {
             IsScanning = false;
+            IsProgressIndeterminate = false;
+            ProgressPercent = 0;
             _cts?.Dispose();
             _cts = null;
         }
@@ -610,11 +661,30 @@ public sealed partial class CleanerViewModel : ObservableObject
         ResultBanner = null;
         ErrorDetails = [];
         OnPropertyChanged(nameof(HasErrorDetails));
+        ProgressPercent = 0;
+        IsProgressIndeterminate = false;
         StatusText = "正在清理所選項目…";
 
         try
         {
-            var progress = new Progress<string>(path => StatusText = $"正在處理：{path}");
+            var progress = new Progress<CleanProgress>(p =>
+            {
+                if (p.IsIndeterminate)
+                {
+                    IsProgressIndeterminate = true;
+                    StatusText = p.TotalCount > 0
+                        ? $"正在處理（{p.ProcessedCount}/{p.TotalCount}）：{p.CurrentPath}"
+                        : $"正在處理：{p.CurrentPath}";
+                }
+                else
+                {
+                    IsProgressIndeterminate = false;
+                    ProgressPercent = Math.Clamp(p.Percent, 0, 100);
+                    StatusText = p.TotalCount > 0
+                        ? $"正在處理（{ProgressPercentText}，{p.ProcessedCount}/{p.TotalCount}）：{p.CurrentPath}"
+                        : $"正在處理（{ProgressPercentText}）：{p.CurrentPath}";
+                }
+            });
             var result = await _deletionService.DeleteAsync(selected, SelectedStrategy, progress, _cts.Token);
 
             // 批次替換集合，避免逐項 Items.Remove 觸發 N 次 CollectionChanged 重排 UI
@@ -662,7 +732,13 @@ public sealed partial class CleanerViewModel : ObservableObject
             ResultBanner =
                 $"清理完成（{strategyName}）：成功 {result.DeletedCount} 項、略過 {result.SkippedCount} 項、失敗 {result.FailedCount} 項，" +
                 $"共釋放 {ByteSizeFormatter.Format(result.FreedBytes)}。";
-            StatusText = ResultBanner;
+            StatusText = Items.Count > 0
+                ? $"已更新清單，目前剩餘 {Items.Count} 項。"
+                : "目前沒有剩餘可清理項目。";
+
+            _notificationService?.ShowCleanupCompleted(
+                $"{Title} 清理完成",
+                $"成功 {result.DeletedCount} 項、略過 {result.SkippedCount} 項、失敗 {result.FailedCount} 項，共釋放 {ByteSizeFormatter.Format(result.FreedBytes)}。");
         }
         catch (OperationCanceledException)
         {
@@ -676,6 +752,8 @@ public sealed partial class CleanerViewModel : ObservableObject
         finally
         {
             IsCleaning = false;
+            IsProgressIndeterminate = false;
+            ProgressPercent = 0;
             _cts?.Dispose();
             _cts = null;
         }
